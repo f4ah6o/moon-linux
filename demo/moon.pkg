@@ -22,3 +22,5 @@ options(
     },
   },
 )
+
+pkgtype(kind: "foreign_library")
