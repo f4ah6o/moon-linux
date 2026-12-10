@@ -128,6 +128,10 @@
       margin: 0;
     }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
+    .card a { color: #9ccaff; }
+    .node-grid { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: .55rem; }
+    .node-grid li { border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; padding: .6rem .8rem; overflow-wrap: anywhere; }
+    .node-grid small { display: block; color: var(--muted); }
     .metric { font-family: var(--mono); font-size: .82rem; color: var(--accent); margin-left: auto; }
   </style>
 </head>
@@ -136,7 +140,7 @@
     <div class="wrap">
       <h1>moon-linux</h1>
       <p class="subtitle">
-        Explore MoonBit host offload, an embedded AOT cache, and real WebAssembly execution in your browser. Node and Pod orchestration are simulated here: this page does not boot Linux or run Kubernetes.
+        Boot real Linux in your browser or explore MoonBit execution paths. The cluster view is a simulation, not Kubernetes.
       </p>
       <div class="badges" id="env-badges">
         <span class="badge" id="badge-wasm">WebAssembly: checking...</span>
@@ -147,15 +151,46 @@
   </header>
 
   <nav class="tabs">
-    <button class="tab-btn active" aria-pressed="true" data-tab="k8s">1. Cluster Simulation</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="race">2. Execution Paths</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="pipe">3. MoonBit Pipeline</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="k3s">4. Live Linux Terminal</button>
+    <button class="tab-btn active" aria-pressed="true" data-tab="k3s">1. Live Linux Terminal</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="k8s">2. Cluster Simulation</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="race">3. Execution Paths</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="pipe">4. MoonBit Pipeline</button>
   </nav>
 
   <main>
-    <!-- Tab 1: Mini-K8s -->
-    <section class="panel active" id="tab-k8s">
+    <!-- Live Linux and measured workloads -->
+    <section class="panel active" id="tab-k3s">
+      <div class="card">
+        <h2>Live Linux Terminal</h2>
+        <p>
+          Run a real shell in WebAssembly via unkernel. <code>mbt-*</code> commands run separately in browser-side MoonBit. No guest network, host mounts, or K3s runtime is enabled.
+          <a href="https://github.com/pithings/unkernel/tree/e33fa0c">unkernel source and build instructions</a> ·
+          <a href="./vendor/unkernel/THIRD-PARTY.md">Third-party notices</a>.
+        </p>
+        <div class="controls">
+          <button class="action" id="boot-base">Boot base shell</button>
+          <button class="action" id="boot-alpine">Boot Alpine</button>
+          <button class="action secondary" id="stop-linux" disabled>Stop Linux</button>
+          <span class="metric" id="linux-status" role="status">Not running</span>
+          <button class="action secondary" id="btn-k3s-info">Inspect Image &amp; Browser</button>
+          <button class="action secondary" id="btn-coi-enable">Enable Isolation for This Demo</button>
+        </div>
+        <pre class="term" id="out-k3s">Boot a guest, or try mbt-wasm without booting Linux.</pre>
+        <form id="linux-form" class="controls">
+          <label for="linux-command">Command</label>
+          <input id="linux-command" autocomplete="off" placeholder="uname -a or mbt-wasm" />
+          <button class="action" id="linux-run" type="submit">Run</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Measured workloads</h2>
+        <p>Browser-side CRC32 on 2 MiB, 200 Wasm executions, and the guest’s POSIX checksum on 2 MiB. These are different operations, not a speed comparison. Boot Linux to measure the guest.</p>
+        <div class="controls"><button class="action" id="measure">Run measurements</button></div>
+        <pre class="term" id="measured" role="status">Not measured.</pre>
+      </div>
+    </section>
+    <!-- Cluster simulation -->
+    <section class="panel" id="tab-k8s">
       <div class="card">
         <h2>Simulated Cluster &amp; Snapshot Scaling</h2>
         <p>
@@ -163,10 +198,10 @@
         </p>
         <div class="controls">
           <button class="action" id="btn-k8s-boot">Start Simulation</button>
-          <button class="action secondary" id="btn-k8s-scale">Scale +1 from Snapshot</button>
-          <button class="action danger" id="btn-k8s-kill">Remove worker-2</button>
+          <button class="action secondary" id="btn-k8s-scale" disabled>Scale +1 from Snapshot</button>
           <span class="metric" id="k8s-time"></span>
         </div>
+        <ul class="node-grid" id="node-grid" aria-label="Simulated nodes"></ul>
         <pre class="term" id="out-k8s">Click "Start Simulation" to start.</pre>
       </div>
     </section>
@@ -215,31 +250,6 @@
       </div>
     </section>
 
-    <!-- Tab 4: k3s Snapshot Boot -->
-    <section class="panel" id="tab-k3s">
-      <div class="card">
-        <h2>Live Linux Terminal</h2>
-        <p>
-          Run a real shell in WebAssembly via unkernel. <code>mbt-*</code> commands run separately in browser-side MoonBit. No guest network, host mounts, or K3s runtime is enabled.
-          <a href="https://github.com/pithings/unkernel/tree/e33fa0c">unkernel source and build instructions</a> ·
-          <a href="./vendor/unkernel/THIRD-PARTY.md">Third-party notices</a>.
-        </p>
-        <div class="controls">
-          <button class="action" id="boot-base">Boot base shell</button>
-          <button class="action" id="boot-alpine">Boot Alpine</button>
-          <button class="action secondary" id="stop-linux" disabled>Stop Linux</button>
-          <span class="metric" id="linux-status" role="status">Not running</span>
-          <button class="action secondary" id="btn-k3s-info">Inspect Image &amp; Browser</button>
-          <button class="action secondary" id="btn-coi-enable">Enable Isolation for This Demo</button>
-        </div>
-        <pre class="term" id="out-k3s">Boot a guest, or try mbt-wasm without booting Linux.</pre>
-        <form id="linux-form" class="controls">
-          <label for="linux-command">Command</label>
-          <input id="linux-command" autocomplete="off" placeholder="uname -a or mbt-wasm" />
-          <button class="action" id="linux-run" type="submit">Run</button>
-        </form>
-      </div>
-    </section>
   </main>
 
   <script type="module">
@@ -252,9 +262,12 @@
       demo_pipeline_run,
       demo_k3s_snapshot_info,
       demo_dispatch_guest_command,
+      demo_cluster_nodes,
+      demo_bench_host_crc32,
+      demo_bench_wasm_runs,
     } from "./demo.mjs";
 
-    import { bootLinux, runLinux, stopLinux } from "./unkernel-bridge.mjs";
+    import { bootLinux, runLinux, stopLinux, measureGuestChecksum } from "./unkernel-bridge.mjs";
 
     // Environment badges
     const setBadge = (id, label, ok) => {
@@ -281,24 +294,51 @@
       });
     });
 
-    // Demo 2: Mini-K8s
+    // Cluster simulation
     let replicaCounter = 3;
     const k8sOut = document.getElementById("out-k8s");
     const k8sTime = document.getElementById("k8s-time");
+    const nodeGrid = document.getElementById("node-grid");
+    const scale = document.getElementById("btn-k8s-scale");
+    const renderNodes = () => {
+      const nodes = JSON.parse(demo_cluster_nodes());
+      scale.disabled = !nodes.includes("worker-1");
+      nodeGrid.replaceChildren(...nodes.map((name) => {
+        const li = document.createElement("li");
+        const title = document.createElement("strong");
+        title.textContent = name;
+        const role = document.createElement("small");
+        role.textContent = name === "control-plane" ? "Simulated control plane" : "Simulated worker";
+        li.append(title, role);
+        if (name !== "control-plane") {
+          const remove = document.createElement("button");
+          remove.className = "action secondary";
+          remove.textContent = "Remove " + name;
+          remove.disabled = name === "worker-1";
+          if (remove.disabled) role.textContent += " · snapshot source";
+          remove.addEventListener("click", () => {
+            k8sOut.textContent += "\n" + demo_k8s_failover(name);
+            renderNodes();
+            (nodeGrid.querySelector("button:not([disabled])") ?? scale).focus();
+          });
+          li.append(remove);
+        }
+        return li;
+      }));
+    };
     document.getElementById("btn-k8s-boot").addEventListener("click", () => {
       const t0 = performance.now();
       replicaCounter = 3;
       k8sOut.textContent = demo_k8s_bootstrap();
       k8sTime.textContent = `initialized in ${(performance.now() - t0).toFixed(2)} ms`;
+      renderNodes();
     });
     document.getElementById("btn-k8s-scale").addEventListener("click", () => {
       const t0 = performance.now();
       const line = demo_k8s_scale_snapshot("worker-" + replicaCounter++);
       k8sOut.textContent += "\n" + line;
       k8sTime.textContent = `restored in ${(performance.now() - t0).toFixed(2)} ms`;
-    });
-    document.getElementById("btn-k8s-kill").addEventListener("click", () => {
-      k8sOut.textContent += "\n" + demo_k8s_failover("worker-2");
+      renderNodes();
     });
 
     // Demo 3: Speed Race & Probes
@@ -378,6 +418,44 @@
         base.disabled = alpine.disabled = run.disabled = false;
         stop.disabled = wasStopped;
         command.focus();
+      }
+    });
+    const measure = document.getElementById("measure");
+    const measured = document.getElementById("measured");
+    const withMeasureLock = () => {
+      const controls = [base, alpine, stop, run, measure];
+      const states = controls.map((el) => el.disabled);
+      controls.forEach((el) => { el.disabled = true; });
+      return () => controls.forEach((el, i) => { el.disabled = states[i]; });
+    };
+    measure.addEventListener("click", async () => {
+      if (run.disabled || measure.disabled) return;
+      const unlock = withMeasureLock();
+      measured.textContent = "Measuring…";
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const t0 = performance.now();
+        const crc = demo_bench_host_crc32();
+        const crcMs = performance.now() - t0;
+        const t1 = performance.now();
+        const wasm = JSON.parse(demo_bench_wasm_runs());
+        const wasmMs = performance.now() - t1;
+        measured.textContent = `MoonBit CRC32, 2 MiB: ${crcMs.toFixed(2)} ms (checksum ${crc})\n`;
+        if (wasm.runs !== 200 || wasm.checksum !== 8400 || wasm.path !== "DirectWasm") {
+          measured.textContent += "Wasm not measured: unexpected sample result.\n";
+        } else {
+          measured.textContent += `Direct Wasm, 200 executions: ${wasmMs.toFixed(2)} ms (sum of exit codes ${wasm.checksum})\n`;
+        }
+        try {
+          const guest = await measureGuestChecksum();
+          measured.textContent += guest
+            ? `Linux guest POSIX cksum, 2 MiB: ${guest.ms.toFixed(2)} ms (checksum ${guest.checksum})`
+            : "Linux guest: not measured (boot Linux first).";
+        } catch (error) {
+          measured.textContent += "Linux guest: not measured (" + error.message + ").";
+        }
+      } finally {
+        unlock();
       }
     });
     document.getElementById("btn-k3s-info").addEventListener("click", () => {

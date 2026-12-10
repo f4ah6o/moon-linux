@@ -393,3 +393,56 @@ pub fn demo_dispatch_guest_command(line : String) -> String {
   }
   ""
 }
+
+///|
+/// Names of the nodes currently in the simulation, encoded as JSON.
+pub fn demo_cluster_nodes() -> String {
+  let names : Array[String] = []
+  cluster_nodes.each(fn(name, _) { names.push(name) })
+  names.sort()
+  Json::array(names.map(fn(name) { Json::string(name) })).stringify()
+}
+
+///|
+/// Allocates 2 MiB and computes CRC32 via
+/// the MoonBit CRC32 routine on the browser host, not a guest offload round trip.
+pub fn demo_bench_host_crc32() -> String {
+  let total = 2 * 1024 * 1024
+  let buf = FixedArray::make(total, b'\x00')
+  let data = Bytes::from_array(buf)
+  let sum = @offload.crc32(data)
+  sum.to_string()
+}
+
+///|
+/// Executes a real sample WebAssembly binary 200 times
+/// directly via host `WebAssembly.Instance` (zero AArch64 emulation).
+pub fn demo_bench_wasm_runs() -> String {
+  let n = 200
+  let img = build_cluster_image()
+  let cfg : @vm.Config = {
+    ..@lib.default_config(),
+    image: Some(img),
+    memory_bytes: 16384,
+  }
+  let res = @lib.with_machine(cfg, fn(m) raise {
+    let mut acc = 0
+    let mut direct = true
+    for _i = 0; _i < n; _i = _i + 1 {
+      let r = m.exec("/usr/bin/wasm-pod.wasm")
+      direct = direct && path_name(r.path_taken) == "DirectWasm"
+      acc = acc + r.exit_code
+    }
+    let path = if direct { "DirectWasm" } else { "Unexpected" }
+    "{\"runs\":" +
+    n.to_string() +
+    ",\"checksum\":" +
+    acc.to_string() +
+    ",\"path\":\"" +
+    path +
+    "\"}"
+  }) catch {
+    _ => "{\"runs\":0,\"checksum\":0,\"path\":\"Error\"}"
+  }
+  res
+}

@@ -40,7 +40,9 @@ moon run cmd/main
 BusyBox shell and Alpine run in a real upstream unkernel guest. Commands
 are individual `/bin/sh -c` invocations, not a persistent terminal session.
 The `mbt-*` commands run in MoonBit on the browser side, not in the guest
-kernel. The other demo tabs simulate the cluster and do not run Kubernetes.
+kernel. The cluster tab shows in-memory nodes; it does not run Kubernetes.
+The measurements report browser-side CRC32, sample Wasm execution, and an
+optional guest POSIX checksum separately. They are not speedup ratios.
 
 The workflow builds the demo and stages the lockfile-pinned SDK and
 SHA-256-verified Alpine image. Guest boot and commands do not require a

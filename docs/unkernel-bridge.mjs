@@ -57,3 +57,15 @@ function render(result) {
 export async function runLinux(line) {
   return render(await execute(line));
 }
+
+export async function measureGuestChecksum() {
+  if (!vm) return null;
+  const started = performance.now();
+  // Fixed, bounded workload; no shell input is interpolated.
+  const result = await execute("head -c 2097152 /dev/zero | cksum");
+  const checksum = result.stdout.trim().match(/^(\d+)\s+2097152$/);
+  if (result.exitCode !== 0 || !checksum) {
+    throw new Error("The guest did not checksum exactly 2 MiB.");
+  }
+  return { ms: performance.now() - started, checksum: checksum[1] };
+}
