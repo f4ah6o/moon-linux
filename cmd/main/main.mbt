@@ -10,6 +10,7 @@ fn main {
     arch: "arm64",
     entrypoint: ["/bin/sh"],
     env: ["PATH=/usr/local/bin:/usr/bin:/bin"],
+    aot_cache: [],
     layers: [
       {
         files: [
@@ -71,6 +72,7 @@ fn path_label(p : @engine.ExecPath) -> String {
   match p {
     @engine.ExecPath::ParavirtOffload => "ParavirtOffload (host speed)"
     @engine.ExecPath::DirectWasm => "DirectWasm (binfmt_wasm, no emulation)"
+    @engine.ExecPath::AotCachedWasm => "AotCachedWasm (OCI pre-translated)"
     @engine.ExecPath::EmulatedKwemu => "EmulatedKwemu (aarch64)"
   }
 }

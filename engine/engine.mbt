@@ -2,6 +2,7 @@
 /// KernelEngine abstraction and PortableEngine combining:
 /// - unkernel ABI (guest linear memory, kwshm, snapshot/restore)
 /// - Approach 1: Paravirtualized offload (host programs & kwshm ops)
+/// - Approach 2b: OCI-embedded AOT Wasm translation cache
 /// - Approach 3: `binfmt_wasm` (direct Wasm execution bypassing kwemu)
 
 ///|
@@ -20,6 +21,7 @@ pub suberror EngineError {
 pub(all) enum ExecPath {
   ParavirtOffload
   DirectWasm
+  AotCachedWasm
   EmulatedKwemu
 }
 
@@ -68,9 +70,9 @@ pub(open) trait KernelEngine {
 }
 
 ///|
-/// Portable reference & hybrid engine supporting all MoonBit targets (JS/Browser, Wasm, Native).
-/// Dispatches `binfmt_wasm` and paravirtualized offloads at zero emulation cost,
-/// while routing AArch64 ELF binaries through the `unkernel`/`kwemu` backend hook.
+/// Portable hybrid engine supporting all MoonBit targets (JS/Browser, Wasm, Native).
+/// Dispatches `binfmt_wasm`, AOT-cached Wasm translations, and paravirtualized offloads
+/// at zero emulation cost, routing remaining AArch64 ELF binaries through `kwemu`.
 pub struct PortableEngine {
   mut booted : Bool
   mut guest_mem : @shm.ShmRegion
@@ -78,6 +80,7 @@ pub struct PortableEngine {
   mut pc : UInt64
   mut cmdline : String
   imports : UnkernelHostImports
+  aot_cache : Map[String, (UInt32, Bytes)]
   mut kwemu_runner : ((
     String,
     Bytes,
@@ -93,6 +96,7 @@ pub fn PortableEngine::new(
   imports : UnkernelHostImports,
   shm_size~ : Int32 = 65536,
 ) -> PortableEngine {
+  install_target_defaults(imports.binfmt)
   {
     booted: false,
     guest_mem: @shm.ShmRegion::new(0),
@@ -100,8 +104,19 @@ pub fn PortableEngine::new(
     pc: 0UL,
     cmdline: "",
     imports,
+    aot_cache: Map([]),
     kwemu_runner: None,
   }
+}
+
+///|
+pub fn PortableEngine::register_aot(
+  self : PortableEngine,
+  guest_path : String,
+  elf_crc32 : UInt32,
+  wasm_module : Bytes,
+) -> Unit {
+  self.aot_cache[guest_path] = (elf_crc32, wasm_module)
 }
 
 ///|
@@ -186,11 +201,38 @@ pub fn PortableEngine::exec(
       }
       self.exec(interp, new_args, env, stdin, vfs)
     }
-    @binfmt.BinaryFormat::ElfArm64 =>
+    @binfmt.BinaryFormat::ElfArm64 => {
+      // 2b. Check OCI-embedded AOT Wasm translation cache before falling back to kwemu
+      match self.aot_cache.get(path) {
+        Some((expected_crc, cached_wasm)) =>
+          if @offload.crc32(binary) == expected_crc {
+            let res = self.imports.binfmt.exec_wasm(cached_wasm, {
+              path,
+              args,
+              env,
+              stdin,
+              vfs,
+            }) catch {
+              err =>
+                match err {
+                  @binfmt.BinfmtError::ModuleNotRegistered(m) =>
+                    raise EngineError::ExecFailed(
+                      "aot wasm module failed: " + m,
+                    )
+                }
+            }
+            return {
+              exit_code: res.exit_code,
+              stdout: res.stdout,
+              stderr: res.stderr,
+              path_taken: ExecPath::AotCachedWasm,
+            }
+          }
+        None => ()
+      }
       match self.kwemu_runner {
         Some(run) => run(path, binary, args, env, stdin, vfs)
         None => {
-          // Built-in minimal AArch64 ELF stub for core validation when unkernel.wasm is not attached
           let msg = @utf8.encode("kwemu: executed " + path + "\n")
           {
             exit_code: 0,
@@ -200,6 +242,7 @@ pub fn PortableEngine::exec(
           }
         }
       }
+    }
     @binfmt.BinaryFormat::ElfOther(arch) =>
       raise EngineError::UnsupportedArchitecture(arch)
     @binfmt.BinaryFormat::Unknown =>

@@ -1,6 +1,6 @@
 ///|
-/// OCI image manifest validation (`linux/arm64`), layer assembly, and single-binary
-/// serialization (`save` / `read`) for embedding containers in MoonBit binaries.
+/// OCI image manifest validation (`linux/arm64`), layer assembly, AOT Wasm cache,
+/// and single-binary serialization (`save` / `read`) for embedding containers in MoonBit binaries.
 
 ///|
 #derive(Debug, Eq)
@@ -17,6 +17,16 @@ pub(all) struct ImageLayer {
 }
 
 ///|
+/// Pre-translated AArch64 ELF -> WebAssembly module cached inside the `.mimg` image
+/// so browser/portable hosts skip interpreter warmup and dynamic JIT on first boot.
+#derive(Debug, Eq)
+pub(all) struct AotCacheEntry {
+  guest_path : String
+  elf_crc32 : UInt32
+  wasm_module : Bytes
+}
+
+///|
 #derive(Debug, Eq)
 pub(all) struct Image {
   name : String
@@ -25,6 +35,7 @@ pub(all) struct Image {
   entrypoint : Array[String]
   env : Array[String]
   layers : Array[ImageLayer]
+  aot_cache : Array[AotCacheEntry]
 }
 
 ///|
@@ -58,13 +69,18 @@ pub fn Image::build_rootfs(self : Image) -> @fs.MemFs raise OciError {
 }
 
 ///|
+fn write_u32(out : Array[Byte], v : UInt32) -> Unit {
+  let buf = FixedArray::make(4, b'\x00')
+  @shm.write_u32_le(buf, 0, v)
+  for i = 0; i < 4; i = i + 1 {
+    out.push(buf[i])
+  }
+}
+
+///|
 fn write_str(out : Array[Byte], s : String) -> Unit {
   let bytes = @utf8.encode(s)
-  let len_buf = FixedArray::make(4, b'\x00')
-  @shm.write_u32_le(len_buf, 0, bytes.length().reinterpret_as_uint())
-  for i = 0; i < 4; i = i + 1 {
-    out.push(len_buf[i])
-  }
+  write_u32(out, bytes.length().reinterpret_as_uint())
   for i = 0; i < bytes.length(); i = i + 1 {
     out.push(bytes[i])
   }
@@ -72,11 +88,7 @@ fn write_str(out : Array[Byte], s : String) -> Unit {
 
 ///|
 fn write_bytes_blob(out : Array[Byte], b : Bytes) -> Unit {
-  let len_buf = FixedArray::make(4, b'\x00')
-  @shm.write_u32_le(len_buf, 0, b.length().reinterpret_as_uint())
-  for i = 0; i < 4; i = i + 1 {
-    out.push(len_buf[i])
-  }
+  write_u32(out, b.length().reinterpret_as_uint())
   for i = 0; i < b.length(); i = i + 1 {
     out.push(b[i])
   }
@@ -115,40 +127,35 @@ fn read_str_at(data : Bytes, pos : Ref[Int32]) -> String raise OciError {
 }
 
 ///|
-/// Serializes a validated OCI image into a single `.mimg` blob for embedding.
+/// Serializes a validated OCI image into a single `.mimg` v2 blob (including AOT Wasm cache).
 pub fn Image::save(self : Image) -> Bytes raise OciError {
   self.validate_platform()
   let out : Array[Byte] = [
-    b'M', b'O', b'C', b'I', b'\x01', b'\x00', b'\x00', b'\x00',
+    b'M', b'O', b'C', b'I', b'\x02', b'\x00', b'\x00', b'\x00',
   ]
   write_str(out, self.name)
   write_str(out, self.tag)
   write_str(out, self.arch)
   write_str(out, self.entrypoint.join("\u{0000}"))
   write_str(out, self.env.join("\u{0000}"))
-  let lc = FixedArray::make(4, b'\x00')
-  @shm.write_u32_le(lc, 0, self.layers.length().reinterpret_as_uint())
-  for i = 0; i < 4; i = i + 1 {
-    out.push(lc[i])
-  }
+  write_u32(out, self.layers.length().reinterpret_as_uint())
   for layer in self.layers {
-    let fc = FixedArray::make(4, b'\x00')
-    @shm.write_u32_le(fc, 0, layer.files.length().reinterpret_as_uint())
-    for i = 0; i < 4; i = i + 1 {
-      out.push(fc[i])
-    }
+    write_u32(out, layer.files.length().reinterpret_as_uint())
     for entry in layer.files {
       write_str(out, entry.0)
       write_bytes_blob(out, entry.1)
     }
-    let wc = FixedArray::make(4, b'\x00')
-    @shm.write_u32_le(wc, 0, layer.whiteouts.length().reinterpret_as_uint())
-    for i = 0; i < 4; i = i + 1 {
-      out.push(wc[i])
-    }
+    write_u32(out, layer.whiteouts.length().reinterpret_as_uint())
     for w in layer.whiteouts {
       write_str(out, w)
     }
+  }
+  // v2: AOT Wasm translation cache section
+  write_u32(out, self.aot_cache.length().reinterpret_as_uint())
+  for entry in self.aot_cache {
+    write_str(out, entry.guest_path)
+    write_u32(out, entry.elf_crc32)
+    write_bytes_blob(out, entry.wasm_module)
   }
   Bytes::from_array(out)
 }
@@ -166,7 +173,7 @@ fn split_nul(s : String) -> Array[String] {
 }
 
 ///|
-/// Deserializes an embedded `.mimg` blob back into an `Image`.
+/// Deserializes an embedded `.mimg` v1 or v2 blob back into an `Image`.
 pub fn Image::read(data : Bytes) -> Image raise OciError {
   if data.length() < 8 ||
     data[0] != b'M' ||
@@ -174,6 +181,10 @@ pub fn Image::read(data : Bytes) -> Image raise OciError {
     data[2] != b'C' ||
     data[3] != b'I' {
     raise OciError::InvalidArchive("invalid MOCI magic")
+  }
+  let version = data[4].to_int()
+  if version != 1 && version != 2 {
+    raise OciError::InvalidArchive("unsupported MOCI version")
   }
   let pos : Ref[Int32] = { val: 8, }
   let name = read_str_at(data, pos)
@@ -198,7 +209,17 @@ pub fn Image::read(data : Bytes) -> Image raise OciError {
     }
     layers.push({ files, whiteouts, })
   }
-  let img : Image = { name, tag, arch, entrypoint, env, layers, }
+  let aot_cache : Array[AotCacheEntry] = []
+  if version >= 2 {
+    let aot_count = read_u32_at(data, pos)
+    for _i = 0; _i < aot_count; _i = _i + 1 {
+      let guest_path = read_str_at(data, pos)
+      let elf_crc32 = read_u32_at(data, pos).reinterpret_as_uint()
+      let wasm_module = read_bytes_at(data, pos)
+      aot_cache.push({ guest_path, elf_crc32, wasm_module, })
+    }
+  }
+  let img : Image = { name, tag, arch, entrypoint, env, layers, aot_cache, }
   img.validate_platform()
   img
 }

@@ -87,3 +87,14 @@ add `--node` to the command: the pinned kernel exposes only the
 `pids` cgroup v2 controller and the real K3s node startup exits with
 `failed to find cpu cgroup (v2)`. A node-capable kernel profile and an
 actual preloaded Pod test are required before claiming workload support.
+
+## Embedded AOT cache and JS Wasm execution
+
+MOCI v2 stores supplied AOT translations alongside OCI layers; v1 images remain
+readable. The cache uses the executable path and ELF CRC32 to detect routine
+changes. CRC32 is not a security or provenance check: only use AOT translations
+from trusted image producers. This project does not translate ELF files itself.
+On the JS target, small Wasm modules with the supported imports and entrypoints
+can run directly; this is not a general WASI runtime. The experimental JSPI
+bridge is scaffolding, not a browser boot path. The Node.js Alpine smoke uses
+the upstream SDK and does not depend on that bridge.

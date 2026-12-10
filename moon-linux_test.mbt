@@ -8,6 +8,7 @@ test "end-to-end multi-machine network and hybrid execution" {
     arch: "arm64",
     entrypoint: ["/bin/sh"],
     env: [],
+    aot_cache: [],
     layers: [
       {
         files: [("/usr/bin/edge-worker.wasm", b"\x00asm\x01\x00\x00\x00")],

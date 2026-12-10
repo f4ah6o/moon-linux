@@ -8,5 +8,10 @@ import {
 }
 
 options(
-  targets: { "engine_js.mbt": [ "js" ], "engine_native.mbt": [ "native" ] },
+  targets: {
+    "engine_js.mbt": [ "js" ],
+    "engine_js_test.mbt": [ "js" ],
+    "engine_native.mbt": [ "native" ],
+    "engine_other.mbt": [ "not", "js" ],
+  },
 )

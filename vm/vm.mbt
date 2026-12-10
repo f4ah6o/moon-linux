@@ -89,6 +89,13 @@ pub fn Machine::new(config : Config) -> Machine raise VmError {
     binfmt,
     network,
   })
+  match config.image {
+    Some(img) =>
+      for entry in img.aot_cache {
+        eng.register_aot(entry.guest_path, entry.elf_crc32, entry.wasm_module)
+      }
+    None => ()
+  }
   eng.boot(config.memory_bytes, "console=ttyS0 quiet") catch {
     e => raise VmError::Engine(e)
   }

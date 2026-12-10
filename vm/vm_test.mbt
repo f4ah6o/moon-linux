@@ -6,6 +6,7 @@ test "with_machine runs oci image, binfmt_wasm, offload, and snapshot restore" {
     arch: "arm64",
     entrypoint: ["/bin/sh"],
     env: ["PATH=/bin:/usr/bin"],
+    aot_cache: [],
     layers: [
       {
         files: [
@@ -83,5 +84,45 @@ test "confined host mount blocks path traversal" {
       },
       "blocked",
     )
+  })
+}
+
+///|
+test "oci aot_cache accelerates aarch64 elf via binfmt_wasm" {
+  let elf_bin = b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00"
+  let elf_crc = @offload.crc32(elf_bin)
+  let img : @oci.Image = {
+    name: "alpine",
+    tag: "3.24",
+    arch: "arm64",
+    entrypoint: ["/bin/busybox"],
+    env: [],
+    layers: [{ files: [("/bin/busybox", elf_bin)], whiteouts: [], }],
+    aot_cache: [
+      {
+        guest_path: "/bin/busybox",
+        elf_crc32: elf_crc,
+        wasm_module: b"\x00asm\x01\x00\x00\x00",
+      },
+    ],
+  }
+  let restored = @oci.Image::read(img.save())
+  let cfg : @vm.Config = {
+    ..@vm.Config::default(),
+    image: Some(restored),
+    memory_bytes: 4096,
+    wasm_bins: [
+      (
+        "/bin/busybox",
+        fn(_bin, _ctx) {
+          { exit_code: 0, stdout: b"aot-busybox-fast\n", stderr: b"", }
+        },
+      ),
+    ],
+  }
+  @vm.with_machine(cfg, fn(m) raise {
+    let res = m.exec("/bin/busybox")
+    assert_eq(res.path_taken, @engine.ExecPath::AotCachedWasm)
+    assert_eq(res.stdout, b"aot-busybox-fast\n")
   })
 }

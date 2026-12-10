@@ -11,6 +11,7 @@ import {
 }
 
 // Values
+pub fn install_target_defaults(@binfmt.BinfmtWasmRegistry) -> Unit
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -36,6 +37,7 @@ pub(all) struct ExecOutcome {
 pub(all) enum ExecPath {
   ParavirtOffload
   DirectWasm
+  AotCachedWasm
   EmulatedKwemu
 }
 
@@ -54,6 +56,7 @@ pub struct PortableEngine {
   mut pc : UInt64
   mut cmdline : String
   imports : UnkernelHostImports
+  aot_cache : Map[String, (UInt32, Bytes)]
   mut kwemu_runner : ((String, Bytes, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome)?
 }
 pub fn PortableEngine::boot(Self, Int32, String) -> Unit raise EngineError
@@ -61,6 +64,7 @@ pub fn PortableEngine::close(Self) -> Unit
 pub fn PortableEngine::exec(Self, String, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome raise EngineError
 pub fn PortableEngine::new(UnkernelHostImports, shm_size? : Int32) -> Self
 pub fn PortableEngine::offload_shm(Self, @shm.ShmFrame) -> @shm.ShmFrame raise EngineError
+pub fn PortableEngine::register_aot(Self, String, UInt32, Bytes) -> Unit
 pub fn PortableEngine::restore(Self, KernelSnapshot) -> Unit raise EngineError
 pub fn PortableEngine::set_kwemu_runner(Self, (String, Bytes, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome) -> Unit
 pub fn PortableEngine::snapshot(Self) -> KernelSnapshot raise EngineError

@@ -17,6 +17,13 @@ pub suberror OciError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) struct AotCacheEntry {
+  guest_path : String
+  elf_crc32 : UInt32
+  wasm_module : Bytes
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Image {
   name : String
   tag : String
@@ -24,6 +31,7 @@ pub(all) struct Image {
   entrypoint : Array[String]
   env : Array[String]
   layers : Array[ImageLayer]
+  aot_cache : Array[AotCacheEntry]
 }
 pub fn Image::build_rootfs(Self) -> @fs.MemFs raise OciError
 pub fn Image::read(Bytes) -> Self raise OciError
