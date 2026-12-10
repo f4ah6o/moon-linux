@@ -32,3 +32,23 @@ moon test --target js
 moon test --target native
 moon run cmd/main
 ```
+## Real Alpine shell baseline
+
+The MoonBit demo above exercises the portable interfaces with test inputs;
+its AArch64 result is a stub. To verify a real Alpine aarch64 shell separately
+using the upstream [unkernel Node SDK](https://github.com/pithings/unkernel),
+run from the checkout with Node.js 24+ (JSPI), npm, and network access to npm
+and GitHub Releases:
+
+```sh
+./scripts/alpine/setup.sh
+node scripts/alpine/smoke.mjs
+```
+
+Setup installs the lockfile-pinned runtime and fetches the matching Alpine
+image. The SDK verifies the release manifest, and the smoke script also checks
+the image against the SHA-256 pinned in this checkout. The default
+image cache stays in the ignored scripts/alpine/.cache/ directory.
+The smoke test boots the image with no guest network or host mounts, verifies
+Alpine/aarch64, and asserts real shell output and exit codes. It does **not**
+connect the upstream runtime to MoonBit's PortableEngine runner.
