@@ -22,6 +22,11 @@ test "js target executes raw WebAssembly binary via WebAssembly.Instance" {
   let res = eng.exec("/bin/real.wasm", [], [], b"", vfs)
   assert_eq(res.path_taken, @engine.ExecPath::DirectWasm)
   assert_eq(res.exit_code, 42)
+  let cached = @engine.js_wasm_module_cache_size()
+  assert_true(cached > 0)
+  let repeated = eng.exec("/bin/real.wasm", [], [], b"", vfs)
+  assert_eq(repeated.exit_code, 42)
+  assert_eq(@engine.js_wasm_module_cache_size(), cached)
 }
 
 ///|

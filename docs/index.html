@@ -103,7 +103,7 @@
         <div>
           <h1>moon-linux — 本物の Linux 7.x in Browser × MoonBit</h1>
           <p class="sub">
-            モック一切なし。ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code>）を起動し、Linux シェルのパイプから直接 MoonBit 関数（<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code>）を AF_VSOCK 経由で実行します。
+            モック一切なし。ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、Linux シェルのパイプから直接 MoonBit 関数（<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code>）を AF_VSOCK 経由で実行します。CRC32 は入力を分割して処理します。
           </p>
         </div>
         <div class="badges">
@@ -131,17 +131,17 @@
         </div>
         <div class="pane-body">
           <div class="quick-cmds">
-            <button class="cmd" data-cmd="uname -a && cat /proc/cgroups">
-              uname -a &amp;&amp; cat /proc/cgroups
-              <small>本物の Linux 7.x と cgroups を確認</small>
+            <button class="cmd" data-cmd="uname -a && ls -l /dev/kwshm">
+              uname -a &amp;&amp; ls -l /dev/kwshm
+              <small>本物の Linux 7.x と /dev/kwshm を確認</small>
             </button>
             <button class="cmd" data-cmd="echo -n 123456789 | moon-crc32">
               echo -n 123456789 | moon-crc32
-              <small>Linux パイプ → MoonBit 関数を直接実行</small>
+              <small>Linux パイプ → MoonBit のストリーミング CRC32</small>
             </button>
             <button class="cmd" data-cmd="moon-wasm">
               moon-wasm
-              <small>Linux からホスト側の Wasm 実行を呼び出す</small>
+              <small>Linux からホスト側の Wasm 実行を呼び出す（コンパイル済み Module を再利用）</small>
             </button>
             <button class="cmd" data-cmd="time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | cksum' && time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | moon-crc32'">
               2MB 速度対決（cksum vs moon-crc32）
@@ -172,7 +172,7 @@
           <div class="trace-list" id="trace-list">
             <div class="trace-item">
               <div class="trace-title">待機中</div>
-              <div class="trace-detail">Linux を起動して <code>moon-crc32</code> や <code>moon-wasm</code> を実行すると、Linux カーネルのどの PID から MoonBit / Wasm が呼ばれたかがここにリアルタイム表示されます。</div>
+              <div class="trace-detail">Linux を起動して <code>moon-crc32</code> や <code>moon-wasm</code> を実行すると、Linux カーネルのどの PID から MoonBit / Wasm が呼ばれたかがここにリアルタイム表示されます。CRC32 はハッシュ計算とその他の時間も表示します。</div>
             </div>
           </div>
         </div>
@@ -183,6 +183,9 @@
   <script type="module">
     import {
       demo_crc32_bytes,
+      demo_crc32_init,
+      demo_crc32_update,
+      demo_crc32_finish,
       demo_rle_bytes,
       demo_run_wasm_pod,
     } from "./demo.mjs";
@@ -225,6 +228,9 @@
           memoryMiB: distroName === "alpine" ? 256 : 128,
           moonHandlers: {
             crc32Bytes: (u8) => demo_crc32_bytes(u8),
+            crc32Init: () => demo_crc32_init(),
+            crc32Update: (state, chunk) => demo_crc32_update(state, chunk),
+            crc32Finish: (state, total) => demo_crc32_finish(state, total),
             rleBytes: (u8) => demo_rle_bytes(u8),
             runWasmPod: () => demo_run_wasm_pod(),
           },

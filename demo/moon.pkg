@@ -13,9 +13,14 @@ options(
   link: {
     "js": {
       "exports": [
+        "demo_crc32_init",
+        "demo_crc32_update",
+        "demo_crc32_finish",
         "demo_crc32_bytes",
         "demo_rle_bytes",
         "demo_run_wasm_pod",
+        "demo_bench_crc32_kb",
+        "demo_bench_wasm_runs",
         "demo_k3s_snapshot_info",
       ],
       "format": "esm",

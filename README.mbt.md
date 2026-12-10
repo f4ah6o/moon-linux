@@ -46,7 +46,10 @@ moon-wasm
 
 These are real Linux guest commands registered by unkernel. Stdin and results
 cross AF_VSOCK; the handlers run in browser-side MoonBit. The trace displays
-the guest PID. `moon-wasm` asks the host to run a sample Wasm module; it does
+the guest PID. `moon-crc32` processes AF_VSOCK chunks as they arrive, without
+assembling the full input; the available `/dev/kwshm` device is a separate
+mechanism and is not the checksum command’s transport. `moon-wasm` asks the
+host to run a sample Wasm module and reuses its compiled module; it does
 not install a guest `binfmt_misc` handler. The page builds its JavaScript
 from source and uses the pinned same-origin SDK and verified Alpine image.
 It does not run Kubernetes.

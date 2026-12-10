@@ -87,17 +87,24 @@ pub fn OffloadRegistry::exec_program(
 }
 
 ///|
-/// IEEE 802.3 CRC32 computed on the host at native/host-Wasm speed.
+/// Initial state for streaming IEEE 802.3 CRC32.
+pub fn crc32_init() -> UInt32 {
+  0xffffffffU
+}
+
+///|
+/// Finalizes a streaming IEEE 802.3 CRC32 state.
+pub fn crc32_finish(state : UInt32) -> UInt32 {
+  state ^ 0xffffffffU
+}
+
+///|
+/// IEEE 802.3 CRC32 computed on the host using target-optimized kernels:
+/// - `native`: C Slicing-by-4 / ARM64 hardware `__crc32d` (zero-copy `#borrow`)
+/// - `js`: cached 4x256 Slicing-by-4 `Uint32Array` lookup tables
+/// - `wasm`: 256-entry lookup table with 4-byte unrolling
 pub fn crc32(data : Bytes) -> UInt32 {
-  let mut crc : UInt32 = 0xffffffffU
-  for i = 0; i < data.length(); i = i + 1 {
-    crc = crc ^ data[i].to_uint()
-    for _j = 0; _j < 8; _j = _j + 1 {
-      let mask = if (crc & 1U) != 0U { 0xedb88320U } else { 0U }
-      crc = (crc >> 1) ^ mask
-    }
-  }
-  crc ^ 0xffffffffU
+  crc32_finish(crc32_update(crc32_init(), data))
 }
 
 ///|

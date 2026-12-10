@@ -73,13 +73,51 @@ export async function bootRealLinux({
     const commands = {
       "moon-crc32": async (ctx) => {
         const t0 = performance.now();
-        const input = await readAllStream(ctx.stdin);
-        const out = moonHandlers.crc32Bytes(input);
-        const ms = (performance.now() - t0).toFixed(2);
+        let hashMs = 0;
+        let totalBytes = 0;
+        let out;
+
+        if (
+          typeof moonHandlers.crc32Init === "function" &&
+          typeof moonHandlers.crc32Update === "function" &&
+          typeof moonHandlers.crc32Finish === "function"
+        ) {
+          // Zero-concatenation streaming path: hash each chunk as it arrives from AF_VSOCK.
+          let state = moonHandlers.crc32Init();
+          const reader = ctx.stdin.getReader();
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value && value.byteLength > 0) {
+                const th = performance.now();
+                state = moonHandlers.crc32Update(state, value);
+                hashMs += performance.now() - th;
+                totalBytes += value.byteLength;
+                if (totalBytes > 1024 ** 3) {
+                  await reader.cancel();
+                  throw new Error("CRC32 input exceeds 1 GiB");
+                }
+              }
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          out = moonHandlers.crc32Finish(state, totalBytes);
+        } else {
+          const input = await readAllStream(ctx.stdin);
+          totalBytes = input.byteLength;
+          const th = performance.now();
+          out = moonHandlers.crc32Bytes(input);
+          hashMs = performance.now() - th;
+        }
+
+        const totalMs = performance.now() - t0;
+        const ipcMs = Math.max(0, totalMs - hashMs);
         onTrace({
           layer: "moonbit",
-          title: `Linux PID ${ctx.pid} → moon-crc32 (ParavirtOffload)`,
-          detail: `${input.byteLength} bytes hashed in ${ms} ms (bypassed AArch64 emulation)`,
+          title: `Linux PID ${ctx.pid} → moon-crc32 (Streaming ParavirtOffload)`,
+          detail: `${totalBytes} B | total ${totalMs.toFixed(2)} ms (MoonBit hash ${hashMs.toFixed(2)} ms, I/O and other overhead ${ipcMs.toFixed(2)} ms)`,
         });
         return out + "\n";
       },
@@ -108,7 +146,7 @@ export async function bootRealLinux({
       },
     };
 
-    const opts = { memoryMiB, commands };
+    const opts = { memoryMiB, shm: true, commands };
     if (distroName === "alpine") {
       onStatus(`Downloading ${distroName} rootfs image...`);
       const response = await fetch(new URL("alpine.erofs", vendor));
@@ -143,7 +181,7 @@ export async function bootRealLinux({
     onTrace({
       layer: "linux",
       title: `Real Linux 7.x Kernel Booted (${bootMs} ms)`,
-      detail: `distro=${distroName}, memory=${memoryMiB} MiB, registered commands: moon-crc32, moon-rle, moon-wasm`,
+      detail: `distro=${distroName}, memory=${memoryMiB} MiB, shm device enabled, registered commands: moon-crc32, moon-rle, moon-wasm`,
     });
     return vm;
   } finally {

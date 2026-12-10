@@ -1,6 +1,7 @@
 ///|
 /// JS/Browser target bridge for `unkernel.wasm` + JSPI (`WebAssembly.Suspending`)
-/// and live `WebAssembly.Instance` execution for `binfmt_wasm`.
+/// and live `WebAssembly.Instance` execution for `binfmt_wasm` with compiled
+/// `WebAssembly.Module` caching.
 
 ///|
 pub extern "js" fn js_supports_jspi() -> Bool =
@@ -11,15 +12,51 @@ pub extern "js" fn js_console_write(text : String) -> Unit =
   #| (s) => { if (typeof process !== "undefined" && process.stdout) process.stdout.write(s); else console.log(s); }
 
 ///|
+/// Returns the number of cached compiled `WebAssembly.Module` entries on the JS host.
+pub extern "js" fn js_wasm_module_cache_size() -> Int32 =
+  #| () => (globalThis.__mbtWasmModCache ? globalThis.__mbtWasmModCache.size : 0)
+
+///|
 /// Synchronously instantiates a WebAssembly module in JS/Node/Browser and invokes
 /// `main()` or `_start()`, capturing `env.write_stdout` bytes into the returned buffer.
+/// Caches compiled `WebAssembly.Module` instances keyed by byte length + FNV-1a hash
+/// (with full byte verification) to eliminate repeated Wasm compilation latency.
 extern "js" fn js_exec_wasm_sync(
   wasm_bytes : Bytes,
   stdin_bytes : Bytes,
 ) -> (Int32, Bytes) =
   #| (wasmBytes, stdinBytes) => {
+  #|   const u8 = wasmBytes instanceof Uint8Array ? wasmBytes : new Uint8Array(wasmBytes);
+  #|   let cache = globalThis.__mbtWasmModCache;
+  #|   if (!cache) {
+  #|     cache = new Map();
+  #|     globalThis.__mbtWasmModCache = cache;
+  #|   }
+  #|   let h = 2166136261;
+  #|   const len = u8.length;
+  #|   for (let i = 0; i < len; i++) {
+  #|     h ^= u8[i];
+  #|     h = Math.imul(h, 16777619) >>> 0;
+  #|   }
+  #|   const key = `${len}:${h}`;
+  #|   let entry = cache.get(key);
+  #|   let mod = null;
+  #|   if (entry && entry.bytes.length === len) {
+  #|     let same = true;
+  #|     for (let i = 0; i < len; i++) {
+  #|       if (entry.bytes[i] !== u8[i]) { same = false; break; }
+  #|     }
+  #|     if (same) mod = entry.mod;
+  #|   }
+  #|   if (!mod) {
+  #|     mod = new WebAssembly.Module(u8);
+  #|     if (cache.size >= 64) {
+  #|       const firstKey = cache.keys().next().value;
+  #|       cache.delete(firstKey);
+  #|     }
+  #|     cache.set(key, { bytes: new Uint8Array(u8), mod });
+  #|   }
   #|   const chunks = [];
-  #|   const mod = new WebAssembly.Module(new Uint8Array(wasmBytes));
   #|   let mem = null;
   #|   const imports = {
   #|     env: {
@@ -45,12 +82,20 @@ extern "js" fn js_exec_wasm_sync(
   #|     const ret = inst.exports.main();
   #|     if (typeof ret === "number") code = ret | 0;
   #|   }
-  #|   const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
-  #|   const out = new Uint8Array(totalLen);
-  #|   let offset = 0;
-  #|   for (const c of chunks) {
-  #|     out.set(c, offset);
-  #|     offset += c.length;
+  #|   let out;
+  #|   if (chunks.length === 0) {
+  #|     out = new Uint8Array(0);
+  #|   } else if (chunks.length === 1) {
+  #|     out = chunks[0];
+  #|   } else {
+  #|     let totalLen = 0;
+  #|     for (let i = 0; i < chunks.length; i++) totalLen += chunks[i].length;
+  #|     out = new Uint8Array(totalLen);
+  #|     let offset = 0;
+  #|     for (let i = 0; i < chunks.length; i++) {
+  #|       out.set(chunks[i], offset);
+  #|       offset += chunks[i].length;
+  #|     }
   #|   }
   #|   return { _0: code, _1: out };
   #| }

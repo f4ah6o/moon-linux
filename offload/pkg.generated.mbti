@@ -23,6 +23,12 @@ pub const OP_RLE_DECOMPRESS : Int32 = 0x0004
 
 pub fn crc32(Bytes) -> UInt32
 
+pub fn crc32_finish(UInt32) -> UInt32
+
+pub fn crc32_init() -> UInt32
+
+pub fn crc32_update(UInt32, Bytes) -> UInt32
+
 pub fn fnv1a_64(Bytes) -> UInt64
 
 pub fn rle_compress(Bytes) -> Bytes
