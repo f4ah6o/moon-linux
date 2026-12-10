@@ -33,6 +33,20 @@ moon test --target native
 moon run cmd/main
 ```
 
+## Browser demo
+
+[Open the GitHub Pages demo](https://f4ah6o.github.io/moon-linux/) and select
+**Live Linux Terminal** in a browser with WebAssembly JSPI. Both the base
+BusyBox shell and Alpine run in a real upstream unkernel guest. Commands
+are individual `/bin/sh -c` invocations, not a persistent terminal session.
+The `mbt-*` commands run in MoonBit on the browser side, not in the guest
+kernel. The other demo tabs simulate the cluster and do not run Kubernetes.
+
+The workflow builds the demo and stages the lockfile-pinned SDK and
+SHA-256-verified Alpine image. Guest boot and commands do not require a
+network proxy, persistent storage, host permissions, or cross-origin
+isolation. The page does not ship a K3s snapshot.
+
 ## Real Alpine shell checks
 
 The MoonBit demo above exercises the portable interfaces with test inputs;

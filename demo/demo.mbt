@@ -348,3 +348,48 @@ pub fn demo_k3s_snapshot_info() -> String {
   restored.aot_cache.length().to_string() +
   "\nSample manifest only; no k3s snapshot is running."
 }
+
+///|
+/// Browser-side MoonBit commands, separate from the live Linux guest.
+pub fn demo_dispatch_guest_command(line : String) -> String {
+  let trimmed = line.trim().to_owned()
+  if trimmed.has_prefix("mbt-crc32 ") {
+    let arg = trimmed.strip_prefix("mbt-crc32 ").unwrap().to_owned()
+    let sum = @lib.crc32(@utf8.encode(arg))
+    return "[moon-linux:ParavirtOffload] crc32(" +
+      arg +
+      ") = " +
+      sum.to_string() +
+      " (browser-side MoonBit)"
+  }
+  if trimmed.has_prefix("mbt-compress ") {
+    let arg = trimmed.strip_prefix("mbt-compress ").unwrap().to_owned()
+    let raw = @utf8.encode(arg)
+    let comp = @offload.rle_compress(raw)
+    return "[moon-linux:ParavirtOffload] rle " +
+      raw.length().to_string() +
+      "B -> " +
+      comp.length().to_string() +
+      "B (browser-side MoonBit)"
+  }
+  if trimmed == "mbt-wasm" {
+    let img = build_cluster_image()
+    let cfg : @vm.Config = {
+      ..@lib.default_config(),
+      image: Some(img),
+      memory_bytes: 16384,
+    }
+    let out = @lib.with_machine(cfg, fn(m) raise {
+      let r = m.exec("/usr/bin/wasm-pod.wasm")
+      "[moon-linux:" +
+      path_name(r.path_taken) +
+      "] /usr/bin/wasm-pod.wasm exited with " +
+      r.exit_code.to_string() +
+      " (direct WebAssembly.Instance)"
+    }) catch {
+      _ => "[moon-linux:error] binfmt_wasm exec failed"
+    }
+    return out
+  }
+  ""
+}

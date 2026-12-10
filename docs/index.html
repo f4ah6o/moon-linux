@@ -150,7 +150,7 @@
     <button class="tab-btn active" aria-pressed="true" data-tab="k8s">1. Cluster Simulation</button>
     <button class="tab-btn" aria-pressed="false" data-tab="race">2. Execution Paths</button>
     <button class="tab-btn" aria-pressed="false" data-tab="pipe">3. MoonBit Pipeline</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="k3s">4. Browser Readiness</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="k3s">4. Live Linux Terminal</button>
   </nav>
 
   <main>
@@ -218,15 +218,26 @@
     <!-- Tab 4: k3s Snapshot Boot -->
     <section class="panel" id="tab-k3s">
       <div class="card">
-        <h2>MOCI v2 Inspector &amp; Browser Readiness</h2>
+        <h2>Live Linux Terminal</h2>
         <p>
-          Inspects a sample image and checks JSPI and cross-origin isolation. No k3s snapshot is included or booted on this page.
+          Run a real shell in WebAssembly via unkernel. <code>mbt-*</code> commands run separately in browser-side MoonBit. No guest network, host mounts, or K3s runtime is enabled.
+          <a href="https://github.com/pithings/unkernel/tree/e33fa0c">unkernel source and build instructions</a> ·
+          <a href="./vendor/unkernel/THIRD-PARTY.md">Third-party notices</a>.
         </p>
         <div class="controls">
-          <button class="action" id="btn-k3s-info">Inspect Image &amp; Browser</button>
+          <button class="action" id="boot-base">Boot base shell</button>
+          <button class="action" id="boot-alpine">Boot Alpine</button>
+          <button class="action secondary" id="stop-linux" disabled>Stop Linux</button>
+          <span class="metric" id="linux-status" role="status">Not running</span>
+          <button class="action secondary" id="btn-k3s-info">Inspect Image &amp; Browser</button>
           <button class="action secondary" id="btn-coi-enable">Enable Isolation for This Demo</button>
         </div>
-        <pre class="term" id="out-k3s">Click "Inspect Image &amp; Browser".</pre>
+        <pre class="term" id="out-k3s">Boot a guest, or try mbt-wasm without booting Linux.</pre>
+        <form id="linux-form" class="controls">
+          <label for="linux-command">Command</label>
+          <input id="linux-command" autocomplete="off" placeholder="uname -a or mbt-wasm" />
+          <button class="action" id="linux-run" type="submit">Run</button>
+        </form>
       </div>
     </section>
   </main>
@@ -240,7 +251,10 @@
       demo_security_probe,
       demo_pipeline_run,
       demo_k3s_snapshot_info,
+      demo_dispatch_guest_command,
     } from "./demo.mjs";
+
+    import { bootLinux, runLinux, stopLinux } from "./unkernel-bridge.mjs";
 
     // Environment badges
     const setBadge = (id, label, ok) => {
@@ -306,12 +320,69 @@
       document.getElementById("out-pipe").textContent = demo_pipeline_run(text, mode);
     });
 
-    // Demo 1: k3s Snapshot Preflight
+    const terminal = document.getElementById("out-k3s");
+    const status = document.getElementById("linux-status");
+    const command = document.getElementById("linux-command");
+    const base = document.getElementById("boot-base");
+    const alpine = document.getElementById("boot-alpine");
+    const stop = document.getElementById("stop-linux");
+    const run = document.getElementById("linux-run");
+    const append = (line) => {
+      terminal.textContent = (terminal.textContent + line).slice(-65536);
+      terminal.scrollTop = terminal.scrollHeight;
+    };
+    const boot = async (isAlpine) => {
+      base.disabled = alpine.disabled = stop.disabled = run.disabled = true;
+      terminal.textContent = "";
+      status.textContent = "Booting…";
+      try {
+        const version = await bootLinux(isAlpine);
+        status.textContent = isAlpine ? "Alpine running" : "Base shell running";
+        stop.disabled = false;
+        append(version);
+      } catch (error) {
+        status.textContent = "Boot failed";
+        append(String(error.message));
+      } finally {
+        base.disabled = alpine.disabled = run.disabled = false;
+      }
+    };
+    base.addEventListener("click", () => boot(false));
+    alpine.addEventListener("click", () => boot(true));
+    stop.addEventListener("click", async () => {
+      base.disabled = alpine.disabled = stop.disabled = run.disabled = true;
+      try {
+        await stopLinux();
+        status.textContent = "Not running";
+      } catch (error) {
+        status.textContent = "Stop failed";
+        append(String(error.message));
+      } finally {
+        base.disabled = alpine.disabled = run.disabled = false;
+      }
+    });
+    document.getElementById("linux-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const line = command.value.trim();
+      if (!line || run.disabled) return;
+      command.value = "";
+      const wasStopped = stop.disabled;
+      base.disabled = alpine.disabled = run.disabled = stop.disabled = true;
+      append("\n$ " + line + "\n");
+      try {
+        const mbt = demo_dispatch_guest_command(line);
+        append(mbt ? mbt + "\n" : await runLinux(line));
+      } catch (error) {
+        append(String(error.message) + "\n");
+      } finally {
+        base.disabled = alpine.disabled = run.disabled = false;
+        stop.disabled = wasStopped;
+        command.focus();
+      }
+    });
     document.getElementById("btn-k3s-info").addEventListener("click", () => {
-      document.getElementById("out-k3s").textContent =
-        demo_k3s_snapshot_info() +
-        `\nCross-Origin Isolated: ${window.crossOriginIsolated}` +
-        `\nJSPI Available: ${hasJspi}`;
+      append("\n" + demo_k3s_snapshot_info() +
+        `\nK3s snapshot not included. Isolation: ${window.crossOriginIsolated} | JSPI: ${hasJspi}\n`);
     });
     document.getElementById("btn-coi-enable").addEventListener("click", async () => {
       const out = document.getElementById("out-k3s");

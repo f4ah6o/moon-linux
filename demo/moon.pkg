@@ -20,6 +20,7 @@ options(
         "demo_security_probe",
         "demo_pipeline_run",
         "demo_k3s_snapshot_info",
+        "demo_dispatch_guest_command",
       ],
       "format": "esm",
     },

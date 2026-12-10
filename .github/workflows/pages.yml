@@ -22,6 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Install MoonBit
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
       - name: Build JS demo bundle
@@ -29,6 +32,10 @@ jobs:
           moon test --target js
           moon build --target js --release
           cp _build/js/release/build/demo/demo.js docs/demo.mjs
+      - name: Stage pinned guest runtime and Alpine image
+        run: |
+          npm ci --prefix scripts/alpine --ignore-scripts --no-audit --no-fund
+          node scripts/alpine/stage-pages.mjs
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

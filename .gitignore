@@ -5,3 +5,4 @@ target
 .mooncakes/
 .moonagent/
 /docs/demo.mjs
+/docs/vendor/
