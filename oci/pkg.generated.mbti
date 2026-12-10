@@ -1,0 +1,41 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/oci"
+
+import {
+  "f4ah6o/moon-linux/fs",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror OciError {
+  UnsupportedPlatform(String)
+  InvalidArchive(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Image {
+  name : String
+  tag : String
+  arch : String
+  entrypoint : Array[String]
+  env : Array[String]
+  layers : Array[ImageLayer]
+}
+pub fn Image::build_rootfs(Self) -> @fs.MemFs raise OciError
+pub fn Image::read(Bytes) -> Self raise OciError
+pub fn Image::save(Self) -> Bytes raise OciError
+pub fn Image::validate_platform(Self) -> Unit raise OciError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImageLayer {
+  files : Array[(String, Bytes)]
+  whiteouts : Array[String]
+}
+
+// Type aliases
+
+// Traits

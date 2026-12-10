@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/net"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror NetError {
+  BlockedByPolicy(String)
+  ConnectionRefused(String, Int32)
+  PortAlreadyBound(String, Int32)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum NetPolicy {
+  Isolated
+  AllowHosts(Array[String])
+  AllowAll
+}
+pub fn NetPolicy::allows(Self, String) -> Bool
+
+pub struct Network {
+  dns_table : Map[String, String]
+  listeners : Map[String, (Bytes) -> Bytes]
+  forwards : Array[PortForward]
+  mut next_ip_octet : Int32
+}
+pub fn Network::dial(Self, String, Int32, Bytes, policy? : NetPolicy) -> Bytes raise NetError
+pub fn Network::listen(Self, String, Int32, (Bytes) -> Bytes) -> Unit raise NetError
+pub fn Network::new() -> Self
+pub fn Network::publish(Self, String, String, Int32) -> PortForward
+pub fn Network::register(Self, String, aliases? : Array[String]) -> String
+pub fn Network::resolve(Self, String, policy? : NetPolicy) -> String raise NetError
+
+#derive(Eq, @debug.Debug)
+pub struct PortForward {
+  proto : String
+  host_addr : String
+  guest_port : Int32
+}
+
+// Type aliases
+
+// Traits

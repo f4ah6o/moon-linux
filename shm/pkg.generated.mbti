@@ -1,0 +1,60 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/shm"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const FRAME_HEADER_SIZE : Int32 = 16
+
+pub const MAGIC_0 : Byte = b'M'
+
+pub const MAGIC_1 : Byte = b'W'
+
+pub const MAGIC_2 : Byte = b'S'
+
+pub const MAGIC_3 : Byte = b'H'
+
+pub fn read_u16_le(Bytes, Int32) -> Int32
+
+pub fn read_u32_le(Bytes, Int32) -> UInt32
+
+pub fn write_u16_le(FixedArray[Byte], Int32, Int32) -> Unit
+
+pub fn write_u32_le(FixedArray[Byte], Int32, UInt32) -> Unit
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror ShmError {
+  InvalidMagic
+  BufferTooSmall
+  PayloadTooLarge(Int32)
+  CorruptedFrame(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct ShmFrame {
+  op : Int32
+  flags : Int32
+  req_id : UInt32
+  payload : Bytes
+}
+pub fn ShmFrame::decode(Bytes) -> Self raise ShmError
+pub fn ShmFrame::encode(Self) -> Bytes
+pub fn ShmFrame::new(Int32, Int32, UInt32, Bytes) -> Self
+
+pub struct ShmRegion {
+  data : FixedArray[Byte]
+}
+pub fn ShmRegion::new(Int32) -> Self
+pub fn ShmRegion::read_at(Self, Int32, Int32) -> Bytes raise ShmError
+pub fn ShmRegion::restore(Self, Bytes) -> Unit raise ShmError
+pub fn ShmRegion::size(Self) -> Int32
+pub fn ShmRegion::snapshot(Self) -> Bytes
+pub fn ShmRegion::write_at(Self, Int32, Bytes) -> Unit raise ShmError
+
+// Type aliases
+
+// Traits

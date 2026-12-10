@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/binfmt"
+
+import {
+  "f4ah6o/moon-linux/fs",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn detect_format(Bytes) -> BinaryFormat
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror BinfmtError {
+  ModuleNotRegistered(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum BinaryFormat {
+  ElfArm64
+  ElfOther(Int32)
+  Wasm
+  Shebang(String)
+  Unknown
+}
+
+pub struct BinfmtWasmRegistry {
+  handlers : Map[String, (Bytes, WasmExecContext) -> WasmExecResult]
+  mut fallback_executor : ((Bytes, WasmExecContext) -> WasmExecResult)?
+}
+pub fn BinfmtWasmRegistry::exec_wasm(Self, Bytes, WasmExecContext) -> WasmExecResult raise BinfmtError
+pub fn BinfmtWasmRegistry::new() -> Self
+pub fn BinfmtWasmRegistry::register(Self, String, (Bytes, WasmExecContext) -> WasmExecResult) -> Unit
+pub fn BinfmtWasmRegistry::set_fallback(Self, (Bytes, WasmExecContext) -> WasmExecResult) -> Unit
+
+pub(all) struct WasmExecContext {
+  path : String
+  args : Array[String]
+  env : Array[String]
+  stdin : Bytes
+  vfs : &@fs.Vfs
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WasmExecResult {
+  exit_code : Int32
+  stdout : Bytes
+  stderr : Bytes
+}
+
+// Type aliases
+pub type WasmModuleHandler = (Bytes, WasmExecContext) -> WasmExecResult
+
+// Traits

@@ -1,0 +1,71 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/vm"
+
+import {
+  "f4ah6o/moon-linux/binfmt",
+  "f4ah6o/moon-linux/engine",
+  "f4ah6o/moon-linux/fs",
+  "f4ah6o/moon-linux/net",
+  "f4ah6o/moon-linux/oci",
+  "f4ah6o/moon-linux/offload",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[T] with_machine(Config, (Machine) -> T raise) -> T raise
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror VmError {
+  Oci(@oci.OciError)
+  Engine(@engine.EngineError)
+  Fs(@fs.FsError)
+  Net(@net.NetError)
+  Closed
+}
+
+// Types and methods
+pub(all) struct Config {
+  image : @oci.Image?
+  memory_bytes : Int32
+  net_policy : @net.NetPolicy
+  network : @net.Network?
+  network_name : String
+  network_aliases : Array[String]
+  mounts : Array[(String, @fs.HostDir)]
+  programs : Array[(String, (Array[String], Bytes) -> @offload.ProgramResult)]
+  wasm_bins : Array[(String, (Bytes, @binfmt.WasmExecContext) -> @binfmt.WasmExecResult)]
+  env : Array[String]
+  work_dir : String
+}
+pub fn Config::default() -> Self
+
+pub struct Machine {
+  config : Config
+  engine : @engine.PortableEngine
+  rootfs : @fs.OverlayFs
+  offload : @offload.OffloadRegistry
+  binfmt : @binfmt.BinfmtWasmRegistry
+  network : @net.Network
+  mut closed : Bool
+}
+pub fn Machine::close(Self) -> Unit
+pub fn Machine::dial(Self, String, Int32, Bytes) -> Bytes raise VmError
+pub fn Machine::exec(Self, String, args? : Array[String], stdin? : Bytes) -> @engine.ExecOutcome raise VmError
+pub fn Machine::new(Config) -> Self raise VmError
+pub fn Machine::offload_compress(Self, Bytes) -> Bytes raise VmError
+pub fn Machine::offload_crc32(Self, Bytes) -> UInt32 raise VmError
+pub fn Machine::read_file(Self, String) -> Bytes raise VmError
+pub fn Machine::restore(MachineSnapshot) -> Self raise VmError
+pub fn Machine::snapshot(Self) -> MachineSnapshot raise VmError
+pub fn Machine::write_file(Self, String, Bytes, mode? : Int32) -> Unit raise VmError
+
+pub struct MachineSnapshot {
+  kernel : @engine.KernelSnapshot
+  rootfs : @fs.OverlayFs
+  config : Config
+}
+
+// Type aliases
+
+// Traits

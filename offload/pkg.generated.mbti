@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/offload"
+
+import {
+  "f4ah6o/moon-linux/shm",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const FLAG_ERR : Int32 = 0x0001
+
+pub const FLAG_OK : Int32 = 0x0000
+
+pub const OP_CRC32 : Int32 = 0x0001
+
+pub const OP_FNV1A_64 : Int32 = 0x0002
+
+pub const OP_HOST_PROGRAM : Int32 = 0x0100
+
+pub const OP_RLE_COMPRESS : Int32 = 0x0003
+
+pub const OP_RLE_DECOMPRESS : Int32 = 0x0004
+
+pub fn crc32(Bytes) -> UInt32
+
+pub fn fnv1a_64(Bytes) -> UInt64
+
+pub fn rle_compress(Bytes) -> Bytes
+
+pub fn rle_decompress(Bytes) -> Bytes?
+
+// Errors
+
+// Types and methods
+pub struct OffloadRegistry {
+  programs : Map[String, (Array[String], Bytes) -> ProgramResult]
+}
+pub fn OffloadRegistry::dispatch_frame(Self, @shm.ShmFrame) -> @shm.ShmFrame
+pub fn OffloadRegistry::exec_program(Self, String, Array[String], Bytes) -> ProgramResult?
+pub fn OffloadRegistry::has_program(Self, String) -> Bool
+pub fn OffloadRegistry::new() -> Self
+pub fn OffloadRegistry::register_program(Self, String, (Array[String], Bytes) -> ProgramResult) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub struct ProgramResult {
+  exit_code : Int32
+  stdout : Bytes
+  stderr : Bytes
+}
+pub fn ProgramResult::err(Int32, Bytes) -> Self
+pub fn ProgramResult::ok(Bytes) -> Self
+
+// Type aliases
+pub type HostProgram = (Array[String], Bytes) -> ProgramResult
+
+// Traits

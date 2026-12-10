@@ -1,0 +1,42 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux"
+
+import {
+  "f4ah6o/moon-linux/binfmt",
+  "f4ah6o/moon-linux/engine",
+  "f4ah6o/moon-linux/fs",
+  "f4ah6o/moon-linux/net",
+  "f4ah6o/moon-linux/oci",
+  "f4ah6o/moon-linux/vm",
+}
+
+// Values
+pub fn crc32(Bytes) -> UInt32
+
+pub fn default_config() -> @vm.Config
+
+pub fn detect_binary_format(Bytes) -> @binfmt.BinaryFormat
+
+pub fn is_direct_wasm(@engine.ExecOutcome) -> Bool
+
+pub fn is_paravirt_offload(@engine.ExecOutcome) -> Bool
+
+pub fn new_machine(@vm.Config) -> @vm.Machine raise @vm.VmError
+
+pub fn new_network() -> @net.Network
+
+pub fn open_host_dir(String, read_only? : Bool) -> @fs.HostDir
+
+pub fn read_image(Bytes) -> @oci.Image raise @oci.OciError
+
+pub fn restore(@vm.MachineSnapshot) -> @vm.Machine raise @vm.VmError
+
+pub fn[T] with_machine(@vm.Config, (@vm.Machine) -> T raise) -> T raise
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

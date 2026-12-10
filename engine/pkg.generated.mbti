@@ -1,0 +1,86 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/engine"
+
+import {
+  "f4ah6o/moon-linux/binfmt",
+  "f4ah6o/moon-linux/fs",
+  "f4ah6o/moon-linux/net",
+  "f4ah6o/moon-linux/offload",
+  "f4ah6o/moon-linux/shm",
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror EngineError {
+  NotBooted
+  AlreadyBooted
+  OutOfMemory
+  UnsupportedArchitecture(Int32)
+  ExecFailed(String)
+  SnapshotMismatch(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ExecOutcome {
+  exit_code : Int32
+  stdout : Bytes
+  stderr : Bytes
+  path_taken : ExecPath
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExecPath {
+  ParavirtOffload
+  DirectWasm
+  EmulatedKwemu
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct KernelSnapshot {
+  guest_memory : Bytes
+  shm_memory : Bytes
+  pc : UInt64
+  booted : Bool
+}
+
+pub struct PortableEngine {
+  mut booted : Bool
+  mut guest_mem : @shm.ShmRegion
+  shm_mem : @shm.ShmRegion
+  mut pc : UInt64
+  mut cmdline : String
+  imports : UnkernelHostImports
+  mut kwemu_runner : ((String, Bytes, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome)?
+}
+pub fn PortableEngine::boot(Self, Int32, String) -> Unit raise EngineError
+pub fn PortableEngine::close(Self) -> Unit
+pub fn PortableEngine::exec(Self, String, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome raise EngineError
+pub fn PortableEngine::new(UnkernelHostImports, shm_size? : Int32) -> Self
+pub fn PortableEngine::offload_shm(Self, @shm.ShmFrame) -> @shm.ShmFrame raise EngineError
+pub fn PortableEngine::restore(Self, KernelSnapshot) -> Unit raise EngineError
+pub fn PortableEngine::set_kwemu_runner(Self, (String, Bytes, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome) -> Unit
+pub fn PortableEngine::snapshot(Self) -> KernelSnapshot raise EngineError
+pub impl KernelEngine for PortableEngine
+
+pub(all) struct UnkernelHostImports {
+  on_console_write : (Bytes) -> Unit
+  offload : @offload.OffloadRegistry
+  binfmt : @binfmt.BinfmtWasmRegistry
+  network : @net.Network
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait KernelEngine {
+  fn boot(Self, Int32, String) -> Unit raise EngineError
+  fn exec(Self, String, Array[String], Array[String], Bytes, &@fs.Vfs) -> ExecOutcome raise EngineError
+  fn offload_shm(Self, @shm.ShmFrame) -> @shm.ShmFrame raise EngineError
+  fn snapshot(Self) -> KernelSnapshot raise EngineError
+  fn restore(Self, KernelSnapshot) -> Unit raise EngineError
+  fn close(Self) -> Unit
+}

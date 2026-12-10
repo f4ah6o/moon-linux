@@ -1,0 +1,92 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/fs"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn confine_host_path(String, String) -> String raise FsError
+
+pub fn normalize_path(String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror FsError {
+  NotFound(String)
+  AlreadyExists(String)
+  IsADirectory(String)
+  NotADirectory(String)
+  PermissionDenied(String)
+  EscapeAttempt(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub enum FileKind {
+  Regular
+  Directory
+  Symlink(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FileStat {
+  kind : FileKind
+  size : Int32
+  mode : Int32
+}
+
+pub struct HostDir {
+  host_root : String
+  read_only : Bool
+  backing : MemFs
+}
+pub fn HostDir::new(String, read_only~ : Bool) -> Self
+pub fn HostDir::resolve(Self, String) -> String raise FsError
+pub impl Vfs for HostDir
+
+type MemEntry
+
+pub struct MemFs {
+  entries : Map[String, MemEntry]
+}
+pub fn MemFs::clone(Self) -> Self
+pub fn MemFs::ensure_parents(Self, String) -> Unit
+pub fn MemFs::exists(Self, String) -> Bool
+pub fn MemFs::list_dir(Self, String) -> Array[String] raise FsError
+pub fn MemFs::mkdir_p(Self, String) -> Unit raise FsError
+pub fn MemFs::new() -> Self
+pub fn MemFs::read_file(Self, String) -> Bytes raise FsError
+pub fn MemFs::remove(Self, String) -> Unit raise FsError
+pub fn MemFs::stat(Self, String) -> FileStat raise FsError
+pub fn MemFs::write_file(Self, String, Bytes, mode~ : Int32) -> Unit raise FsError
+pub impl Vfs for MemFs
+
+pub struct OverlayFs {
+  lower : MemFs
+  upper : MemFs
+  whiteouts : Map[String, Bool]
+}
+pub fn OverlayFs::clone(Self) -> Self
+pub fn OverlayFs::exists(Self, String) -> Bool
+pub fn OverlayFs::list_dir(Self, String) -> Array[String] raise FsError
+pub fn OverlayFs::mkdir_p(Self, String) -> Unit raise FsError
+pub fn OverlayFs::new(MemFs) -> Self
+pub fn OverlayFs::read_file(Self, String) -> Bytes raise FsError
+pub fn OverlayFs::remove(Self, String) -> Unit raise FsError
+pub fn OverlayFs::stat(Self, String) -> FileStat raise FsError
+pub fn OverlayFs::write_file(Self, String, Bytes, mode~ : Int32) -> Unit raise FsError
+pub impl Vfs for OverlayFs
+
+// Type aliases
+
+// Traits
+pub(open) trait Vfs {
+  fn read_file(Self, String) -> Bytes raise FsError
+  fn write_file(Self, String, Bytes, mode~ : Int32) -> Unit raise FsError
+  fn mkdir_p(Self, String) -> Unit raise FsError
+  fn exists(Self, String) -> Bool
+  fn list_dir(Self, String) -> Array[String] raise FsError
+  fn remove(Self, String) -> Unit raise FsError
+  fn stat(Self, String) -> FileStat raise FsError
+}

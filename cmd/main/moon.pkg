@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "f4ah6o/moon-linux" @lib,
+  "f4ah6o/moon-linux/vm",
+  "f4ah6o/moon-linux/oci",
+  "f4ah6o/moon-linux/offload",
+  "f4ah6o/moon-linux/engine",
+}
+
+pkgtype(kind: "executable")

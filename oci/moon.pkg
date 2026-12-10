@@ -1,0 +1,5 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "f4ah6o/moon-linux/fs",
+  "f4ah6o/moon-linux/shm",
+}
