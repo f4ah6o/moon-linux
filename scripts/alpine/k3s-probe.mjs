@@ -1,20 +1,21 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { chmod, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { createKernel, nodeFs } from "unkernel/node";
+import { createKernel, decodeSnapshot, encodeSnapshot, nodeFs } from "unkernel/node";
 import { verifiedAlpineImage } from "./image.mjs";
 
 const args = process.argv.slice(2);
-if (args.length > 1 || (args.length && args[0] !== "--node")) {
-  throw new Error("Usage: node scripts/alpine/k3s-probe.mjs [--node]");
-}
 const withNode = args[0] === "--node";
+const snapshot = args[0] === "--snapshot" && args[1] ? resolve(args[1]) : null;
+if ((snapshot && args.length !== 2) || (!snapshot && args.length !== Number(withNode))) {
+  throw new Error("Usage: node scripts/alpine/k3s-probe.mjs [--node | --snapshot OUTPUT]");
+}
 const tag = "v1.37.3+k3s1";
 const expected = "7bbdc4f00188922273a26ab6309a9faa5ae197bd9665a2c30f9449a51693af84";
 const cache = fileURLToPath(new URL("./.cache/k3s/" + tag + "/", import.meta.url));
@@ -50,19 +51,24 @@ async function prepareK3s() {
 }
 
 const deadline = setTimeout(() => {
-  console.error("K3s probe exceeded 180 s.");
+  console.error("K3s probe exceeded its deadline.");
   process.exit(124);
-}, 180_000);
+}, snapshot ? 300_000 : 180_000);
 let vm;
 try {
   await prepareK3s();
-  vm = await createKernel({ distro: await verifiedAlpineImage(), memoryMiB: 2048 });
-  await vm.mount("/mnt/probe", nodeFs(cache), { readOnly: true });
-  const k3s = "/mnt/probe/k3s";
+  const distro = await verifiedAlpineImage();
+  vm = await createKernel({ distro, memoryMiB: snapshot ? 1536 : 2048 });
+  const mount = await vm.mount("/mnt/probe", nodeFs(cache), { readOnly: true });
+  const k3s = snapshot ? "/tmp/moon-k3s" : "/mnt/probe/k3s";
   const exec = (file, args) => vm.exec(file, args, { user: "root" });
   function ok(result) {
     assert.equal(result.exitCode, 0, result.stderr);
     return result.stdout.trim();
+  }
+  if (snapshot) {
+    ok(await exec("/bin/cp", ["/mnt/probe/k3s", k3s]));
+    await mount.unmount();
   }
   console.log(ok(await exec(k3s, ["--version"])));
   console.log("cgroup v2 controllers:", ok(await exec("/bin/cat", ["/sys/fs/cgroup/cgroup.controllers"])));
@@ -73,17 +79,24 @@ try {
     "--disable=traefik,servicelb,metrics-server,coredns,local-storage",
   ];
   if (!withNode) flags.push("--disable-agent");
-  const server = await vm.spawn(k3s, flags, { user: "root", pty: false });
-  const drain = async (stream) => {
-    for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
-      for (const line of chunk.split("\n")) {
-        if (/level=fatal|Kine available|k3s is up and running/.test(line)) console.error(line);
-      }
-    }
-  };
-  const ended = Promise.all([drain(server.stdout), drain(server.stderr), server.ended]);
   let stopped;
-  void ended.then(([, , end]) => { stopped = end; }, () => {});
+  if (snapshot) {
+    // Keep a guest-only process that does not depend on the Node SDK connection.
+    const pid = ok(await exec("/bin/sh", ["-c",
+      'nohup "$@" </dev/null >/tmp/moon-k3s.log 2>&1 & echo $!', "sh", k3s, ...flags]));
+    console.log("Starting K3s guest process:", pid);
+  } else {
+    const server = await vm.spawn(k3s, flags, { user: "root", pty: false });
+    const drain = async (stream) => {
+      for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+        for (const line of chunk.split("\n")) {
+          if (/level=fatal|Kine available|k3s is up and running/.test(line)) console.error(line);
+        }
+      }
+    };
+    const ended = Promise.all([drain(server.stdout), drain(server.stderr), server.ended]);
+    void ended.then(([, , end]) => { stopped = end; }, () => {});
+  }
   const kube = (...args) => exec(k3s, ["kubectl", "--request-timeout=4s", ...args]);
   const until = Date.now() + 100_000;
   while (Date.now() < until && !stopped) {
@@ -101,14 +114,35 @@ try {
     }
     assert.equal(nodes, "");
     console.log("PASS: real K3s API created and read a ConfigMap (no agent or Pods).");
+    if (snapshot) {
+      await mkdir(dirname(snapshot), { recursive: true });
+      const scratch = await mkdtemp(join(dirname(snapshot), ".snapshot-"));
+      const saved = join(scratch, "k3s.snap");
+      try {
+        const state = await vm.snapshot({ stop: true });
+        await vm.exited;
+        await writeFile(saved, encodeSnapshot(state), { flag: "wx" });
+        vm = await createKernel({ distro, restore: decodeSnapshot(await readFile(saved)) });
+        assert.equal(ok(await kube("get", "--raw=/readyz")), "ok");
+        assert.equal(ok(await kube("get", "configmap", "moon-linux", "-o=jsonpath={.data.message}")), "hello");
+        await rename(saved, snapshot);
+        console.log("PASS: restored K3s API and the original ConfigMap:", snapshot);
+      } finally {
+        await rm(scratch, { recursive: true, force: true });
+      }
+    }
     process.exitCode = 0;
     break;
   }
   if (process.exitCode !== 0) {
+    if (snapshot) {
+      const log = await exec("/usr/bin/tail", ["-n", "12", "/tmp/moon-k3s.log"]).catch(() => null);
+      if (log?.stdout) console.error(log.stdout);
+    }
     console.error("FAIL: API smoke did not pass;", stopped ? JSON.stringify(stopped) : "readiness deadline reached");
     process.exitCode = 1;
   }
 } finally {
-  vm?.stop();
+  await vm?.stop();
   clearTimeout(deadline);
 }

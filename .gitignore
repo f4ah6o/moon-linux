@@ -6,3 +6,4 @@ target
 .moonagent/
 /docs/demo.mjs
 /docs/vendor/
+/dist/

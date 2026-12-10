@@ -106,6 +106,17 @@ add `--node` to the command: the pinned kernel exposes only the
 `failed to find cpu cgroup (v2)`. A node-capable kernel profile and an
 actual preloaded Pod test are required before claiming workload support.
 
+## K3s control-plane snapshot
+
+Run **Build K3s control-plane snapshot** manually in GitHub Actions, or run
+`node scripts/build-k3s-snapshot.mjs` after the Alpine setup above.
+The builder checks the pinned offline K3s API, creates a synthetic ConfigMap,
+takes a snapshot, then restores it and checks the same ConfigMap again before
+saving an output file. The workflow attaches the compressed snapshot and its
+SHA-256 to that run. Nothing is deployed to GitHub Pages. The snapshot uses
+the matching pinned unkernel build and Alpine image and includes synthetic
+cluster credentials; it is not a production backup or a Ready worker image.
+
 ## Embedded AOT cache and JS Wasm execution
 
 MOCI v2 stores supplied AOT translations alongside OCI layers; v1 images remain

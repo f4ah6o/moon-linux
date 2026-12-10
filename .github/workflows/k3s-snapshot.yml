@@ -1,0 +1,36 @@
+name: Build K3s control-plane snapshot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-k3s-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install the locked kernel SDK
+        run: npm ci --prefix scripts/alpine --ignore-scripts --no-audit --no-fund
+      - name: Start K3s, then save and verify the restored checkpoint
+        run: node scripts/build-k3s-snapshot.mjs --out dist/k3s-control-plane.snap
+      - name: Compress and hash the verified checkpoint
+        run: |
+          cd dist
+          gzip -1 k3s-control-plane.snap
+          sha256sum k3s-control-plane.snap.gz > SHA256SUMS
+      - name: Upload the synthetic snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: moon-linux-k3s-control-plane
+          path: |
+            dist/k3s-control-plane.snap.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
