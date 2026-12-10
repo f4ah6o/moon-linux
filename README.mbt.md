@@ -66,3 +66,24 @@ stderr and both normal and nonzero exits. The runner checks that the requested
 ELF matches the one in the guest image, and boots a fresh, network-disabled
 guest per call. It is a smoke runner for the image's shell, not a general
 VFS mount, an interactive VM or a browser/native backend.
+
+## K3s feasibility probe (local Node.js)
+
+After the Alpine setup, run:
+
+```sh
+node scripts/alpine/k3s-probe.mjs
+```
+
+The probe caches the official arm64 K3s binary (about 71 MiB), verifies its
+pinned SHA-256, and runs it inside the pinned Alpine guest with 2 GiB of guest
+memory. The API listens only on guest loopback. There is no host port or guest
+external network. It checks the real Kubernetes API readiness and creates and
+reads a ConfigMap. A fresh guest is used on every run.
+
+This deliberately starts the control plane **without a node agent**. It does
+not run Pods and is not a GitHub Pages demo. To reproduce the current blocker,
+add `--node` to the command: the pinned kernel exposes only the
+`pids` cgroup v2 controller and the real K3s node startup exits with
+`failed to find cpu cgroup (v2)`. A node-capable kernel profile and an
+actual preloaded Pod test are required before claiming workload support.
