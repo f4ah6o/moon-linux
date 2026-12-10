@@ -1,0 +1,27 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "f4ah6o/moon-linux" @lib,
+  "f4ah6o/moon-linux/vm",
+  "f4ah6o/moon-linux/oci",
+  "f4ah6o/moon-linux/fs",
+  "f4ah6o/moon-linux/net",
+  "f4ah6o/moon-linux/offload",
+  "f4ah6o/moon-linux/engine",
+}
+
+options(
+  link: {
+    "js": {
+      "exports": [
+        "demo_k8s_bootstrap",
+        "demo_k8s_scale_snapshot",
+        "demo_k8s_failover",
+        "demo_speed_race",
+        "demo_security_probe",
+        "demo_pipeline_run",
+        "demo_k3s_snapshot_info",
+      ],
+      "format": "esm",
+    },
+  },
+)

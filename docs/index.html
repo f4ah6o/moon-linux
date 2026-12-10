@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>moon-linux — Interactive MoonBit Runtime Demo</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1a2333;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #8ea0bc;
+      --accent: #6ee7b7;
+      --accent-2: #60a5fa;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    header {
+      padding: 1.75rem 1.5rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #101726 0%, var(--bg) 100%);
+    }
+    .wrap { max-width: 1020px; margin: 0 auto; }
+    h1 { margin: 0 0 .35rem; font-size: 1.65rem; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); margin: 0 0 .9rem; font-size: .95rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .badge {
+      font-family: var(--mono);
+      font-size: .75rem;
+      padding: .25rem .6rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .badge.ok { border-color: #1f513f; color: var(--accent); background: #0d261e; }
+    .badge.warn { border-color: #5c4316; color: var(--warn); background: #261c0b; }
+
+    nav.tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem;
+      margin: 1.25rem auto 0;
+      padding: 0 1.5rem;
+      max-width: 1020px;
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: .55rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: .88rem;
+      font-weight: 600;
+      transition: all .15s;
+    }
+    .tab-btn:hover { color: var(--text); border-color: #3b4d6b; }
+    .tab-btn.active {
+      background: var(--surface-2);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    main { max-width: 1020px; margin: 1.25rem auto 3rem; padding: 0 1.5rem; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 { margin: 0 0 .35rem; font-size: 1.15rem; }
+    .card p { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; }
+    .controls { min-width: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: 1rem; }
+    button.action {
+      background: var(--accent-2);
+      color: #08101c;
+      border: none;
+      padding: .5rem .95rem;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: .85rem;
+      cursor: pointer;
+    }
+    button.action.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.action.danger { background: var(--danger); color: #190808; }
+    input, select {
+      max-width: 100%; min-width: 0;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: .48rem .75rem;
+      font-family: var(--mono);
+      font-size: .85rem;
+    }
+    pre.term {
+      background: #06090f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      font-family: var(--mono);
+      font-size: .83rem;
+      color: #cfe4ff;
+      overflow-x: auto;
+      min-height: 110px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 0;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
+    .metric { font-family: var(--mono); font-size: .82rem; color: var(--accent); margin-left: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>moon-linux</h1>
+      <p class="subtitle">
+        Explore MoonBit host offload, an embedded AOT cache, and real WebAssembly execution in your browser. Node and Pod orchestration are simulated here: this page does not boot Linux or run Kubernetes.
+      </p>
+      <div class="badges" id="env-badges">
+        <span class="badge" id="badge-wasm">WebAssembly: checking...</span>
+        <span class="badge" id="badge-jspi">JSPI: checking...</span>
+        <span class="badge" id="badge-coi">Cross-Origin Isolated (SMP): checking...</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" aria-pressed="true" data-tab="k8s">1. Cluster Simulation</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="race">2. Execution Paths</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="pipe">3. MoonBit Pipeline</button>
+    <button class="tab-btn" aria-pressed="false" data-tab="k3s">4. Browser Readiness</button>
+  </nav>
+
+  <main>
+    <!-- Tab 1: Mini-K8s -->
+    <section class="panel active" id="tab-k8s">
+      <div class="card">
+        <h2>Simulated Cluster &amp; Snapshot Scaling</h2>
+        <p>
+          Creates three in-memory nodes, executes a real sample Wasm module, and restores a node from a MoonBit model snapshot. The API reply and worker removal are simulated, not Kubernetes operations.
+        </p>
+        <div class="controls">
+          <button class="action" id="btn-k8s-boot">Start Simulation</button>
+          <button class="action secondary" id="btn-k8s-scale">Scale +1 from Snapshot</button>
+          <button class="action danger" id="btn-k8s-kill">Remove worker-2</button>
+          <span class="metric" id="k8s-time"></span>
+        </div>
+        <pre class="term" id="out-k8s">Click "Start Simulation" to start.</pre>
+      </div>
+    </section>
+
+    <!-- Tab 2: Speed Race & Security -->
+    <section class="panel" id="tab-race">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Four Execution Paths</h2>
+          <p>Shows host offload, direct Wasm, a sample AOT cache hit, and a simulated AArch64 fallback. The elapsed time is for the demo, not a benchmark.</p>
+          <div class="controls">
+            <input aria-label="Execution input" id="race-input" value="AAAAAAABBBBCCCCCC-moon-linux-123456789" style="flex:1" />
+            <button class="action" id="btn-race">Run Paths</button>
+          </div>
+          <pre class="term" id="out-race">Ready.</pre>
+        </div>
+
+        <div class="card">
+          <h2>Virtual Policy Checks</h2>
+          <p>Checks path and name rules in the in-memory model. It does not access host files or make external network requests.</p>
+          <div class="controls">
+            <input aria-label="Virtual path" id="probe-path" value="../outside.txt" style="width:180px" />
+            <input aria-label="Virtual host name" id="probe-host" value="example.com" style="width:150px" />
+            <button class="action secondary" id="btn-probe">Check Policies</button>
+          </div>
+          <pre class="term" id="out-probe">Ready.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Pipeline Workbench -->
+    <section class="panel" id="tab-pipe">
+      <div class="card">
+        <h2>Virtual Filesystem &amp; MoonBit Offload</h2>
+        <p>Writes input into the virtual filesystem (<code>/tmp/in.txt</code>), runs a mounted MoonBit <code>HostProgram</code>, and computes CRC32 over <code>kwshm</code>.</p>
+        <div class="controls">
+          <input aria-label="Pipeline input" id="pipe-input" value="hello moon-linux in browser" style="flex:1" />
+          <select aria-label="Pipeline transformation" id="pipe-mode">
+            <option value="upper">upper</option>
+            <option value="reverse">reverse</option>
+            <option value="identity">identity</option>
+          </select>
+          <button class="action" id="btn-pipe">Run Pipeline</button>
+        </div>
+        <pre class="term" id="out-pipe">Ready.</pre>
+      </div>
+    </section>
+
+    <!-- Tab 4: k3s Snapshot Boot -->
+    <section class="panel" id="tab-k3s">
+      <div class="card">
+        <h2>MOCI v2 Inspector &amp; Browser Readiness</h2>
+        <p>
+          Inspects a sample image and checks JSPI and cross-origin isolation. No k3s snapshot is included or booted on this page.
+        </p>
+        <div class="controls">
+          <button class="action" id="btn-k3s-info">Inspect Image &amp; Browser</button>
+          <button class="action secondary" id="btn-coi-enable">Enable Isolation for This Demo</button>
+        </div>
+        <pre class="term" id="out-k3s">Click "Inspect Image &amp; Browser".</pre>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      demo_k8s_bootstrap,
+      demo_k8s_scale_snapshot,
+      demo_k8s_failover,
+      demo_speed_race,
+      demo_security_probe,
+      demo_pipeline_run,
+      demo_k3s_snapshot_info,
+    } from "./demo.mjs";
+
+    // Environment badges
+    const setBadge = (id, label, ok) => {
+      const el = document.getElementById(id);
+      el.textContent = label;
+      el.className = "badge " + (ok ? "ok" : "warn");
+    };
+    setBadge("badge-wasm", "WebAssembly: " + (typeof WebAssembly !== "undefined" ? "OK" : "Unavailable"), typeof WebAssembly !== "undefined");
+    const hasJspi = typeof WebAssembly !== "undefined" && typeof WebAssembly.Suspending === "function";
+    setBadge("badge-jspi", "JSPI: " + (hasJspi ? "Supported" : "Not enabled"), hasJspi);
+    setBadge("badge-coi", "COI (SMP): " + (window.crossOriginIsolated ? "Enabled" : "Single-thread"), !!window.crossOriginIsolated);
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-pressed", "false");
+        });
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        btn.setAttribute("aria-pressed", "true");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    // Demo 2: Mini-K8s
+    let replicaCounter = 3;
+    const k8sOut = document.getElementById("out-k8s");
+    const k8sTime = document.getElementById("k8s-time");
+    document.getElementById("btn-k8s-boot").addEventListener("click", () => {
+      const t0 = performance.now();
+      replicaCounter = 3;
+      k8sOut.textContent = demo_k8s_bootstrap();
+      k8sTime.textContent = `initialized in ${(performance.now() - t0).toFixed(2)} ms`;
+    });
+    document.getElementById("btn-k8s-scale").addEventListener("click", () => {
+      const t0 = performance.now();
+      const line = demo_k8s_scale_snapshot("worker-" + replicaCounter++);
+      k8sOut.textContent += "\n" + line;
+      k8sTime.textContent = `restored in ${(performance.now() - t0).toFixed(2)} ms`;
+    });
+    document.getElementById("btn-k8s-kill").addEventListener("click", () => {
+      k8sOut.textContent += "\n" + demo_k8s_failover("worker-2");
+    });
+
+    // Demo 3: Speed Race & Probes
+    document.getElementById("btn-race").addEventListener("click", () => {
+      const t0 = performance.now();
+      const out = demo_speed_race(document.getElementById("race-input").value);
+      document.getElementById("out-race").textContent = out + `\n\ntotal elapsed: ${(performance.now() - t0).toFixed(2)} ms`;
+    });
+    document.getElementById("btn-probe").addEventListener("click", () => {
+      const p = document.getElementById("probe-path").value;
+      const h = document.getElementById("probe-host").value;
+      document.getElementById("out-probe").textContent = demo_security_probe(p, h);
+    });
+
+    // Demo 4: Pipeline
+    document.getElementById("btn-pipe").addEventListener("click", () => {
+      const text = document.getElementById("pipe-input").value;
+      const mode = document.getElementById("pipe-mode").value;
+      document.getElementById("out-pipe").textContent = demo_pipeline_run(text, mode);
+    });
+
+    // Demo 1: k3s Snapshot Preflight
+    document.getElementById("btn-k3s-info").addEventListener("click", () => {
+      document.getElementById("out-k3s").textContent =
+        demo_k3s_snapshot_info() +
+        `\nCross-Origin Isolated: ${window.crossOriginIsolated}` +
+        `\nJSPI Available: ${hasJspi}`;
+    });
+    document.getElementById("btn-coi-enable").addEventListener("click", async () => {
+      const out = document.getElementById("out-k3s");
+      if (window.crossOriginIsolated) {
+        out.textContent = "Cross-origin isolation is already enabled.";
+        return;
+      }
+      if (!("serviceWorker" in navigator)) {
+        out.textContent = "Service workers are unavailable in this browser context.";
+        return;
+      }
+      try {
+        await navigator.serviceWorker.register("./coi-serviceworker.js", { scope: "./" });
+        await navigator.serviceWorker.ready;
+        const pending = navigator.serviceWorker.controller;
+        if (!pending) {
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("Service worker did not take control.")), 5000);
+            const controlled = () => { clearTimeout(timer); resolve(); };
+            navigator.serviceWorker.addEventListener("controllerchange", controlled, { once: true });
+            if (navigator.serviceWorker.controller) controlled();
+          });
+        }
+        location.reload();
+      } catch (error) {
+        out.textContent = "Isolation setup failed: " + error.message;
+      }
+    });
+  </script>
+</body>
+</html>
