@@ -35,19 +35,21 @@ moon run cmd/main
 
 ## Browser demo
 
-[Open the GitHub Pages demo](https://f4ah6o.github.io/moon-linux/) and select
-**Live Linux Terminal** in a browser with WebAssembly JSPI. Both the base
-BusyBox shell and Alpine run in a real upstream unkernel guest. Commands
-are individual `/bin/sh -c` invocations, not a persistent terminal session.
-The `mbt-*` commands run in MoonBit on the browser side, not in the guest
-kernel. The cluster tab shows in-memory nodes; it does not run Kubernetes.
-The measurements report browser-side CRC32, sample Wasm execution, and an
-optional guest POSIX checksum separately. They are not speedup ratios.
+[Open the GitHub Pages demo](https://f4ah6o.github.io/moon-linux/) in a browser
+with WebAssembly JSPI. Boot the base shell or Alpine and run:
 
-The workflow builds the demo and stages the lockfile-pinned SDK and
-SHA-256-verified Alpine image. Guest boot and commands do not require a
-network proxy, persistent storage, host permissions, or cross-origin
-isolation. The page does not ship a K3s snapshot.
+```sh
+printf 123456789 | moon-crc32
+printf AAAAAA | moon-rle
+moon-wasm
+```
+
+These are real Linux guest commands registered by unkernel. Stdin and results
+cross AF_VSOCK; the handlers run in browser-side MoonBit. The trace displays
+the guest PID. `moon-wasm` asks the host to run a sample Wasm module; it does
+not install a guest `binfmt_misc` handler. The page builds its JavaScript
+from source and uses the pinned same-origin SDK and verified Alpine image.
+It does not run Kubernetes.
 
 ## Real Alpine shell checks
 

@@ -13,17 +13,10 @@ options(
   link: {
     "js": {
       "exports": [
-        "demo_k8s_bootstrap",
-        "demo_k8s_scale_snapshot",
-        "demo_k8s_failover",
-        "demo_speed_race",
-        "demo_security_probe",
-        "demo_pipeline_run",
+        "demo_crc32_bytes",
+        "demo_rle_bytes",
+        "demo_run_wasm_pod",
         "demo_k3s_snapshot_info",
-        "demo_dispatch_guest_command",
-        "demo_cluster_nodes",
-        "demo_bench_host_crc32",
-        "demo_bench_wasm_runs",
       ],
       "format": "esm",
     },

@@ -1,492 +1,279 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>moon-linux — Interactive MoonBit Runtime Demo</title>
+  <title>moon-linux — ブラウザ内の本物の Linux 7.x × MoonBit ホストコマンド</title>
   <style>
     :root {
-      --bg: #0b0f17;
-      --surface: #131a26;
-      --surface-2: #1a2333;
-      --border: #263248;
-      --text: #e6edf7;
-      --muted: #8ea0bc;
-      --accent: #6ee7b7;
-      --accent-2: #60a5fa;
+      --bg: #070b12;
+      --surface: #0f1623;
+      --border: #223047;
+      --text: #eef4fc;
+      --muted: #8ea1bf;
+      --green: #34d399;
+      --blue: #38bdf8;
+      --purple: #a78bfa;
       --warn: #fbbf24;
-      --danger: #f87171;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
-      line-height: 1.5;
-    }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.5; }
     header {
-      padding: 1.75rem 1.5rem 1.25rem;
+      padding: 1.25rem 1.5rem;
       border-bottom: 1px solid var(--border);
-      background: linear-gradient(180deg, #101726 0%, var(--bg) 100%);
+      background: #0b111d;
     }
-    .wrap { max-width: 1020px; margin: 0 auto; }
-    h1 { margin: 0 0 .35rem; font-size: 1.65rem; letter-spacing: -0.02em; }
-    .subtitle { color: var(--muted); margin: 0 0 .9rem; font-size: .95rem; }
-    .badges { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .sub { color: var(--muted); font-size: .88rem; margin: .25rem 0 0; }
+    .badges { display: flex; gap: .45rem; flex-wrap: wrap; }
     .badge {
-      font-family: var(--mono);
-      font-size: .75rem;
-      padding: .25rem .6rem;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
+      font-family: var(--mono); font-size: .74rem; padding: .22rem .6rem; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
     }
-    .badge.ok { border-color: #1f513f; color: var(--accent); background: #0d261e; }
+    .badge.ok { border-color: #1f5c46; color: var(--green); background: #0a241b; }
     .badge.warn { border-color: #5c4316; color: var(--warn); background: #261c0b; }
 
-    nav.tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: .5rem;
-      margin: 1.25rem auto 0;
-      padding: 0 1.5rem;
-      max-width: 1020px;
+    main { max-width: 1180px; margin: 1rem auto 2.5rem; padding: 0 1.5rem; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: .55rem; align-items: center;
+      margin-bottom: .9rem; padding: .85rem 1rem;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
     }
-    .tab-btn {
-      background: var(--surface);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      padding: .55rem 1rem;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: .88rem;
-      font-weight: 600;
-      transition: all .15s;
+    button.btn {
+      border: none; border-radius: 8px; padding: .5rem .95rem; font-weight: 700; font-size: .84rem; cursor: pointer;
     }
-    .tab-btn:hover { color: var(--text); border-color: #3b4d6b; }
-    .tab-btn.active {
-      background: var(--surface-2);
-      color: var(--accent);
-      border-color: var(--accent);
+    button.btn.primary { background: var(--green); color: #041d14; }
+    button.btn.blue { background: var(--blue); color: #041322; }
+    button.btn.ghost { background: #162135; color: var(--text); border: 1px solid var(--border); }
+    .status { margin-left: auto; font-family: var(--mono); font-size: .82rem; color: var(--green); }
+
+    .split { display: grid; grid-template-columns: 1.65fr 1fr; gap: 1rem; align-items: start; }
+    @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+
+    .pane {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    }
+    .pane-head {
+      padding: .6rem .95rem; border-bottom: 1px solid var(--border); background: #131c2c;
+      display: flex; justify-content: space-between; align-items: center; font-size: .84rem; font-weight: 700;
+    }
+    .pane-body { padding: .85rem; }
+
+    .quick-cmds { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .75rem; }
+    button.cmd {
+      background: #0a101b; color: #cfe2ff; border: 1px solid var(--border); border-radius: 6px;
+      padding: .35rem .65rem; font-family: var(--mono); font-size: .76rem; cursor: pointer; text-align: left;
+    }
+    button.cmd:hover { border-color: var(--green); color: var(--green); }
+    button.cmd small { display: block; color: var(--muted); font-family: var(--sans); font-size: .7rem; margin-top: 2px; }
+
+    pre#term {
+      margin: 0; padding: .95rem; background: #03060b; border: 1px solid #1b283d; border-radius: 8px;
+      font-family: var(--mono); font-size: .81rem; color: #d5e8ff;
+      height: 410px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+    }
+    .input-row { display: flex; gap: .5rem; margin-top: .65rem; }
+    input#cmd-input {
+      flex: 1; background: #050910; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: .5rem .75rem; font-family: var(--mono); font-size: .85rem;
     }
 
-    main { max-width: 1020px; margin: 1.25rem auto 3rem; padding: 0 1.5rem; }
-    .panel { display: none; }
-    .panel.active { display: block; }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.25rem;
-      margin-bottom: 1rem;
+    /* Live execution tracer */
+    .trace-list { display: flex; flex-direction: column; gap: .55rem; max-height: 495px; overflow-y: auto; }
+    .trace-item {
+      border-radius: 8px; padding: .65rem .75rem; border-left: 3px solid var(--border);
+      background: #0a101b; font-size: .8rem;
     }
-    .card h2 { margin: 0 0 .35rem; font-size: 1.15rem; }
-    .card p { margin: 0 0 1rem; color: var(--muted); font-size: .9rem; }
-    .controls { min-width: 0; display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: 1rem; }
-    button.action {
-      background: var(--accent-2);
-      color: #08101c;
-      border: none;
-      padding: .5rem .95rem;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: .85rem;
-      cursor: pointer;
-    }
-    button.action.secondary {
-      background: var(--surface-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    button.action.danger { background: var(--danger); color: #190808; }
-    input, select {
-      max-width: 100%; min-width: 0;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: .48rem .75rem;
-      font-family: var(--mono);
-      font-size: .85rem;
-    }
-    pre.term {
-      background: #06090f;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 1rem;
-      font-family: var(--mono);
-      font-size: .83rem;
-      color: #cfe4ff;
-      overflow-x: auto;
-      min-height: 110px;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      margin: 0;
-    }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
-    .card a { color: #9ccaff; }
-    .node-grid { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: .55rem; }
-    .node-grid li { border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; padding: .6rem .8rem; overflow-wrap: anywhere; }
-    .node-grid small { display: block; color: var(--muted); }
-    .metric { font-family: var(--mono); font-size: .82rem; color: var(--accent); margin-left: auto; }
+    .trace-item.linux { border-left-color: var(--green); }
+    .trace-item.moonbit { border-left-color: var(--blue); background: #0a1929; }
+    .trace-item.wasm { border-left-color: var(--purple); background: #161129; }
+    .trace-title { font-family: var(--mono); font-weight: 700; margin-bottom: .2rem; }
+    .trace-detail { color: var(--muted); font-family: var(--mono); font-size: .75rem; }
+    .legend { display: flex; gap: .6rem; font-size: .72rem; font-family: var(--mono); color: var(--muted); }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
-      <h1>moon-linux</h1>
-      <p class="subtitle">
-        Boot real Linux in your browser or explore MoonBit execution paths. The cluster view is a simulation, not Kubernetes.
-      </p>
-      <div class="badges" id="env-badges">
-        <span class="badge" id="badge-wasm">WebAssembly: checking...</span>
-        <span class="badge" id="badge-jspi">JSPI: checking...</span>
-        <span class="badge" id="badge-coi">Cross-Origin Isolated (SMP): checking...</span>
+      <div class="top-bar">
+        <div>
+          <h1>moon-linux — 本物の Linux 7.x in Browser × MoonBit</h1>
+          <p class="sub">
+            モック一切なし。ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code>）を起動し、Linux シェルのパイプから直接 MoonBit 関数（<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code>）を AF_VSOCK 経由で実行します。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
       </div>
     </div>
   </header>
 
-  <nav class="tabs">
-    <button class="tab-btn active" aria-pressed="true" data-tab="k3s">1. Live Linux Terminal</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="k8s">2. Cluster Simulation</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="race">3. Execution Paths</button>
-    <button class="tab-btn" aria-pressed="false" data-tab="pipe">4. MoonBit Pipeline</button>
-  </nav>
-
   <main>
-    <!-- Live Linux and measured workloads -->
-    <section class="panel active" id="tab-k3s">
-      <div class="card">
-        <h2>Live Linux Terminal</h2>
-        <p>
-          Run a real shell in WebAssembly via unkernel. <code>mbt-*</code> commands run separately in browser-side MoonBit. No guest network, host mounts, or K3s runtime is enabled.
-          <a href="https://github.com/pithings/unkernel/tree/e33fa0c">unkernel source and build instructions</a> ·
-          <a href="./vendor/unkernel/THIRD-PARTY.md">Third-party notices</a>.
-        </p>
-        <div class="controls">
-          <button class="action" id="boot-base">Boot base shell</button>
-          <button class="action" id="boot-alpine">Boot Alpine</button>
-          <button class="action secondary" id="stop-linux" disabled>Stop Linux</button>
-          <span class="metric" id="linux-status" role="status">Not running</span>
-          <button class="action secondary" id="btn-k3s-info">Inspect Image &amp; Browser</button>
-          <button class="action secondary" id="btn-coi-enable">Enable Isolation for This Demo</button>
-        </div>
-        <pre class="term" id="out-k3s">Boot a guest, or try mbt-wasm without booting Linux.</pre>
-        <form id="linux-form" class="controls">
-          <label for="linux-command">Command</label>
-          <input id="linux-command" autocomplete="off" placeholder="uname -a or mbt-wasm" />
-          <button class="action" id="linux-run" type="submit">Run</button>
-        </form>
-      </div>
-      <div class="card">
-        <h2>Measured workloads</h2>
-        <p>Browser-side CRC32 on 2 MiB, 200 Wasm executions, and the guest’s POSIX checksum on 2 MiB. These are different operations, not a speed comparison. Boot Linux to measure the guest.</p>
-        <div class="controls"><button class="action" id="measure">Run measurements</button></div>
-        <pre class="term" id="measured" role="status">Not measured.</pre>
-      </div>
-    </section>
-    <!-- Cluster simulation -->
-    <section class="panel" id="tab-k8s">
-      <div class="card">
-        <h2>Simulated Cluster &amp; Snapshot Scaling</h2>
-        <p>
-          Creates three in-memory nodes, executes a real sample Wasm module, and restores a node from a MoonBit model snapshot. The API reply and worker removal are simulated, not Kubernetes operations.
-        </p>
-        <div class="controls">
-          <button class="action" id="btn-k8s-boot">Start Simulation</button>
-          <button class="action secondary" id="btn-k8s-scale" disabled>Scale +1 from Snapshot</button>
-          <span class="metric" id="k8s-time"></span>
-        </div>
-        <ul class="node-grid" id="node-grid" aria-label="Simulated nodes"></ul>
-        <pre class="term" id="out-k8s">Click "Start Simulation" to start.</pre>
-      </div>
-    </section>
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot-base">1. Linux 7.x を起動（軽量・数秒）</button>
+      <button class="btn blue" id="btn-boot-alpine">Alpine Linux 3.24 を起動</button>
+      <button class="btn ghost" id="btn-coi">ブラウザ分離 (COI) を有効化</button>
+      <span class="status" id="status">未起動 — 上のボタンを押すと本物の Linux カーネルが起動します</span>
+    </div>
 
-    <!-- Tab 2: Speed Race & Security -->
-    <section class="panel" id="tab-race">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Four Execution Paths</h2>
-          <p>Shows host offload, direct Wasm, a sample AOT cache hit, and a simulated AArch64 fallback. The elapsed time is for the demo, not a benchmark.</p>
-          <div class="controls">
-            <input aria-label="Execution input" id="race-input" value="AAAAAAABBBBCCCCCC-moon-linux-123456789" style="flex:1" />
-            <button class="action" id="btn-race">Run Paths</button>
+    <div class="split">
+      <!-- Left: Real Linux Terminal -->
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 本物の Linux 7.x コンソール（ttyS0）</span>
+          <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">guest: linux/aarch64</span>
+        </div>
+        <div class="pane-body">
+          <div class="quick-cmds">
+            <button class="cmd" data-cmd="uname -a && cat /proc/cgroups">
+              uname -a &amp;&amp; cat /proc/cgroups
+              <small>本物の Linux 7.x と cgroups を確認</small>
+            </button>
+            <button class="cmd" data-cmd="echo -n 123456789 | moon-crc32">
+              echo -n 123456789 | moon-crc32
+              <small>Linux パイプ → MoonBit 関数を直接実行</small>
+            </button>
+            <button class="cmd" data-cmd="moon-wasm">
+              moon-wasm
+              <small>Linux からホスト側の Wasm 実行を呼び出す</small>
+            </button>
+            <button class="cmd" data-cmd="time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | cksum' && time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | moon-crc32'">
+              2MB 速度対決（cksum vs moon-crc32）
+              <small>別方式のチェックサムを実測（速度倍率は比較しません）</small>
+            </button>
           </div>
-          <pre class="term" id="out-race">Ready.</pre>
-        </div>
-
-        <div class="card">
-          <h2>Virtual Policy Checks</h2>
-          <p>Checks path and name rules in the in-memory model. It does not access host files or make external network requests.</p>
-          <div class="controls">
-            <input aria-label="Virtual path" id="probe-path" value="../outside.txt" style="width:180px" />
-            <input aria-label="Virtual host name" id="probe-host" value="example.com" style="width:150px" />
-            <button class="action secondary" id="btn-probe">Check Policies</button>
+          <pre id="term">まだ Linux は起動していません。
+上の「1. Linux 7.x を起動」を押すと、ここに本物の Linux カーネルのブートログとシェルプロンプトが出ます。
+（※ Chrome / Edge 137+、Firefox 153+、Safari 27+ の JSPI 対応ブラウザが必要です）</pre>
+          <div class="input-row">
+            <input id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, echo hi | moon-crc32）" />
+            <button class="btn blue" id="btn-send">実行</button>
           </div>
-          <pre class="term" id="out-probe">Ready.</pre>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Tab 3: Pipeline Workbench -->
-    <section class="panel" id="tab-pipe">
-      <div class="card">
-        <h2>Virtual Filesystem &amp; MoonBit Offload</h2>
-        <p>Writes input into the virtual filesystem (<code>/tmp/in.txt</code>), runs a mounted MoonBit <code>HostProgram</code>, and computes CRC32 over <code>kwshm</code>.</p>
-        <div class="controls">
-          <input aria-label="Pipeline input" id="pipe-input" value="hello moon-linux in browser" style="flex:1" />
-          <select aria-label="Pipeline transformation" id="pipe-mode">
-            <option value="upper">upper</option>
-            <option value="reverse">reverse</option>
-            <option value="identity">identity</option>
-          </select>
-          <button class="action" id="btn-pipe">Run Pipeline</button>
+      <!-- Right: Live Execution Tracer -->
+      <section class="pane">
+        <div class="pane-head">
+          <span>🔍 いま裏で何が動いたか（リアルタイム監視）</span>
+          <div class="legend">
+            <span style="color:var(--green);">■ Linux</span>
+            <span style="color:var(--blue);">■ MoonBit</span>
+            <span style="color:var(--purple);">■ Wasm</span>
+          </div>
         </div>
-        <pre class="term" id="out-pipe">Ready.</pre>
-      </div>
-    </section>
-
+        <div class="pane-body">
+          <div class="trace-list" id="trace-list">
+            <div class="trace-item">
+              <div class="trace-title">待機中</div>
+              <div class="trace-detail">Linux を起動して <code>moon-crc32</code> や <code>moon-wasm</code> を実行すると、Linux カーネルのどの PID から MoonBit / Wasm が呼ばれたかがここにリアルタイム表示されます。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <script type="module">
     import {
-      demo_k8s_bootstrap,
-      demo_k8s_scale_snapshot,
-      demo_k8s_failover,
-      demo_speed_race,
-      demo_security_probe,
-      demo_pipeline_run,
-      demo_k3s_snapshot_info,
-      demo_dispatch_guest_command,
-      demo_cluster_nodes,
-      demo_bench_host_crc32,
-      demo_bench_wasm_runs,
+      demo_crc32_bytes,
+      demo_rle_bytes,
+      demo_run_wasm_pod,
     } from "./demo.mjs";
+    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
 
-    import { bootLinux, runLinux, stopLinux, measureGuestChecksum } from "./unkernel-bridge.mjs";
-
-    // Environment badges
-    const setBadge = (id, label, ok) => {
+    const hasJspi = typeof WebAssembly !== "undefined" && typeof WebAssembly.Suspending === "function";
+    const setBadge = (id, text, ok) => {
       const el = document.getElementById(id);
-      el.textContent = label;
+      el.textContent = text;
       el.className = "badge " + (ok ? "ok" : "warn");
     };
-    setBadge("badge-wasm", "WebAssembly: " + (typeof WebAssembly !== "undefined" ? "OK" : "Unavailable"), typeof WebAssembly !== "undefined");
-    const hasJspi = typeof WebAssembly !== "undefined" && typeof WebAssembly.Suspending === "function";
-    setBadge("badge-jspi", "JSPI: " + (hasJspi ? "Supported" : "Not enabled"), hasJspi);
-    setBadge("badge-coi", "COI (SMP): " + (window.crossOriginIsolated ? "Enabled" : "Single-thread"), !!window.crossOriginIsolated);
+    setBadge("b-jspi", "JSPI: " + (hasJspi ? "対応 (OK)" : "非対応"), hasJspi);
+    setBadge("b-coi", "COI: " + (window.crossOriginIsolated ? "ON" : "OFF"), !!window.crossOriginIsolated);
 
-    // Tabs
-    document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab-btn").forEach((b) => {
-          b.classList.remove("active");
-          b.setAttribute("aria-pressed", "false");
+    const term = document.getElementById("term");
+    const statusEl = document.getElementById("status");
+    const traceList = document.getElementById("trace-list");
+    const cmdInput = document.getElementById("cmd-input");
+
+    const addTrace = ({ layer, title, detail }) => {
+      const item = document.createElement("div");
+      item.className = "trace-item " + (layer || "");
+      const time = new Date().toLocaleTimeString();
+      const heading = document.createElement("div");
+      heading.className = "trace-title";
+      heading.textContent = `[${time}] ${title}`;
+      const description = document.createElement("div");
+      description.className = "trace-detail";
+      description.textContent = detail;
+      item.append(heading, description);
+      traceList.prepend(item);
+    };
+
+    const start = async (distroName) => {
+      term.textContent = "";
+      traceList.innerHTML = "";
+      try {
+        await bootRealLinux({
+          distroName,
+          memoryMiB: distroName === "alpine" ? 256 : 128,
+          moonHandlers: {
+            crc32Bytes: (u8) => demo_crc32_bytes(u8),
+            rleBytes: (u8) => demo_rle_bytes(u8),
+            runWasmPod: () => demo_run_wasm_pod(),
+          },
+          onStatus: (s) => { statusEl.textContent = s; },
+          onTrace: addTrace,
+          onOutput: (chunk) => {
+            term.textContent += chunk;
+            term.scrollTop = term.scrollHeight;
+          },
         });
-        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
-        btn.classList.add("active");
-        btn.setAttribute("aria-pressed", "true");
-        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
-      });
-    });
-
-    // Cluster simulation
-    let replicaCounter = 3;
-    const k8sOut = document.getElementById("out-k8s");
-    const k8sTime = document.getElementById("k8s-time");
-    const nodeGrid = document.getElementById("node-grid");
-    const scale = document.getElementById("btn-k8s-scale");
-    const renderNodes = () => {
-      const nodes = JSON.parse(demo_cluster_nodes());
-      scale.disabled = !nodes.includes("worker-1");
-      nodeGrid.replaceChildren(...nodes.map((name) => {
-        const li = document.createElement("li");
-        const title = document.createElement("strong");
-        title.textContent = name;
-        const role = document.createElement("small");
-        role.textContent = name === "control-plane" ? "Simulated control plane" : "Simulated worker";
-        li.append(title, role);
-        if (name !== "control-plane") {
-          const remove = document.createElement("button");
-          remove.className = "action secondary";
-          remove.textContent = "Remove " + name;
-          remove.disabled = name === "worker-1";
-          if (remove.disabled) role.textContent += " · snapshot source";
-          remove.addEventListener("click", () => {
-            k8sOut.textContent += "\n" + demo_k8s_failover(name);
-            renderNodes();
-            (nodeGrid.querySelector("button:not([disabled])") ?? scale).focus();
-          });
-          li.append(remove);
-        }
-        return li;
-      }));
-    };
-    document.getElementById("btn-k8s-boot").addEventListener("click", () => {
-      const t0 = performance.now();
-      replicaCounter = 3;
-      k8sOut.textContent = demo_k8s_bootstrap();
-      k8sTime.textContent = `initialized in ${(performance.now() - t0).toFixed(2)} ms`;
-      renderNodes();
-    });
-    document.getElementById("btn-k8s-scale").addEventListener("click", () => {
-      const t0 = performance.now();
-      const line = demo_k8s_scale_snapshot("worker-" + replicaCounter++);
-      k8sOut.textContent += "\n" + line;
-      k8sTime.textContent = `restored in ${(performance.now() - t0).toFixed(2)} ms`;
-      renderNodes();
-    });
-
-    // Demo 3: Speed Race & Probes
-    document.getElementById("btn-race").addEventListener("click", () => {
-      const t0 = performance.now();
-      const out = demo_speed_race(document.getElementById("race-input").value);
-      document.getElementById("out-race").textContent = out + `\n\ntotal elapsed: ${(performance.now() - t0).toFixed(2)} ms`;
-    });
-    document.getElementById("btn-probe").addEventListener("click", () => {
-      const p = document.getElementById("probe-path").value;
-      const h = document.getElementById("probe-host").value;
-      document.getElementById("out-probe").textContent = demo_security_probe(p, h);
-    });
-
-    // Demo 4: Pipeline
-    document.getElementById("btn-pipe").addEventListener("click", () => {
-      const text = document.getElementById("pipe-input").value;
-      const mode = document.getElementById("pipe-mode").value;
-      document.getElementById("out-pipe").textContent = demo_pipeline_run(text, mode);
-    });
-
-    const terminal = document.getElementById("out-k3s");
-    const status = document.getElementById("linux-status");
-    const command = document.getElementById("linux-command");
-    const base = document.getElementById("boot-base");
-    const alpine = document.getElementById("boot-alpine");
-    const stop = document.getElementById("stop-linux");
-    const run = document.getElementById("linux-run");
-    const append = (line) => {
-      terminal.textContent = (terminal.textContent + line).slice(-65536);
-      terminal.scrollTop = terminal.scrollHeight;
-    };
-    const boot = async (isAlpine) => {
-      base.disabled = alpine.disabled = stop.disabled = run.disabled = true;
-      terminal.textContent = "";
-      status.textContent = "Booting…";
-      try {
-        const version = await bootLinux(isAlpine);
-        status.textContent = isAlpine ? "Alpine running" : "Base shell running";
-        stop.disabled = false;
-        append(version);
-      } catch (error) {
-        status.textContent = "Boot failed";
-        append(String(error.message));
-      } finally {
-        base.disabled = alpine.disabled = run.disabled = false;
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+        addTrace({ layer: "host", title: "Boot Error", detail: e.message });
       }
     };
-    base.addEventListener("click", () => boot(false));
-    alpine.addEventListener("click", () => boot(true));
-    stop.addEventListener("click", async () => {
-      base.disabled = alpine.disabled = stop.disabled = run.disabled = true;
-      try {
-        await stopLinux();
-        status.textContent = "Not running";
-      } catch (error) {
-        status.textContent = "Stop failed";
-        append(String(error.message));
-      } finally {
-        base.disabled = alpine.disabled = run.disabled = false;
+
+    const sendCmd = (cmd) => {
+      if (!cmd.trim()) return;
+      if (!writeLinux(cmd)) {
+        term.textContent += `\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n`;
       }
-    });
-    document.getElementById("linux-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const line = command.value.trim();
-      if (!line || run.disabled) return;
-      command.value = "";
-      const wasStopped = stop.disabled;
-      base.disabled = alpine.disabled = run.disabled = stop.disabled = true;
-      append("\n$ " + line + "\n");
-      try {
-        const mbt = demo_dispatch_guest_command(line);
-        append(mbt ? mbt + "\n" : await runLinux(line));
-      } catch (error) {
-        append(String(error.message) + "\n");
-      } finally {
-        base.disabled = alpine.disabled = run.disabled = false;
-        stop.disabled = wasStopped;
-        command.focus();
-      }
-    });
-    const measure = document.getElementById("measure");
-    const measured = document.getElementById("measured");
-    const withMeasureLock = () => {
-      const controls = [base, alpine, stop, run, measure];
-      const states = controls.map((el) => el.disabled);
-      controls.forEach((el) => { el.disabled = true; });
-      return () => controls.forEach((el, i) => { el.disabled = states[i]; });
     };
-    measure.addEventListener("click", async () => {
-      if (run.disabled || measure.disabled) return;
-      const unlock = withMeasureLock();
-      measured.textContent = "Measuring…";
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        const t0 = performance.now();
-        const crc = demo_bench_host_crc32();
-        const crcMs = performance.now() - t0;
-        const t1 = performance.now();
-        const wasm = JSON.parse(demo_bench_wasm_runs());
-        const wasmMs = performance.now() - t1;
-        measured.textContent = `MoonBit CRC32, 2 MiB: ${crcMs.toFixed(2)} ms (checksum ${crc})\n`;
-        if (wasm.runs !== 200 || wasm.checksum !== 8400 || wasm.path !== "DirectWasm") {
-          measured.textContent += "Wasm not measured: unexpected sample result.\n";
-        } else {
-          measured.textContent += `Direct Wasm, 200 executions: ${wasmMs.toFixed(2)} ms (sum of exit codes ${wasm.checksum})\n`;
-        }
-        try {
-          const guest = await measureGuestChecksum();
-          measured.textContent += guest
-            ? `Linux guest POSIX cksum, 2 MiB: ${guest.ms.toFixed(2)} ms (checksum ${guest.checksum})`
-            : "Linux guest: not measured (boot Linux first).";
-        } catch (error) {
-          measured.textContent += "Linux guest: not measured (" + error.message + ").";
-        }
-      } finally {
-        unlock();
-      }
+
+    document.getElementById("btn-boot-base").addEventListener("click", () => start("none"));
+    document.getElementById("btn-boot-alpine").addEventListener("click", () => start("alpine"));
+    document.getElementById("btn-send").addEventListener("click", () => {
+      sendCmd(cmdInput.value);
+      cmdInput.value = "";
     });
-    document.getElementById("btn-k3s-info").addEventListener("click", () => {
-      append("\n" + demo_k3s_snapshot_info() +
-        `\nK3s snapshot not included. Isolation: ${window.crossOriginIsolated} | JSPI: ${hasJspi}\n`);
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { sendCmd(cmdInput.value); cmdInput.value = ""; }
     });
-    document.getElementById("btn-coi-enable").addEventListener("click", async () => {
-      const out = document.getElementById("out-k3s");
-      if (window.crossOriginIsolated) {
-        out.textContent = "Cross-origin isolation is already enabled.";
-        return;
-      }
-      if (!("serviceWorker" in navigator)) {
-        out.textContent = "Service workers are unavailable in this browser context.";
-        return;
-      }
-      try {
+    document.querySelectorAll("button.cmd").forEach((btn) => {
+      btn.addEventListener("click", () => sendCmd(btn.dataset.cmd));
+    });
+    document.getElementById("btn-coi").addEventListener("click", async () => {
+      if ("serviceWorker" in navigator) {
         await navigator.serviceWorker.register("./coi-serviceworker.js", { scope: "./" });
         await navigator.serviceWorker.ready;
-        const pending = navigator.serviceWorker.controller;
-        if (!pending) {
+        if (!navigator.serviceWorker.controller) {
           await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error("Service worker did not take control.")), 5000);
-            const controlled = () => { clearTimeout(timer); resolve(); };
-            navigator.serviceWorker.addEventListener("controllerchange", controlled, { once: true });
-            if (navigator.serviceWorker.controller) controlled();
+            const timer = setTimeout(() => reject(new Error("COI setup timed out")), 5000);
+            const done = () => { clearTimeout(timer); resolve(); };
+            navigator.serviceWorker.addEventListener("controllerchange", done, { once: true });
+            if (navigator.serviceWorker.controller) done();
           });
         }
         location.reload();
-      } catch (error) {
-        out.textContent = "Isolation setup failed: " + error.message;
       }
     });
   </script>
