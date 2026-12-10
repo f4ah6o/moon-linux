@@ -1,27 +1,18 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { createKernel, fetchDistro } from "unkernel/node";
+import { createKernel } from "unkernel/node";
+import { verifiedAlpineImage } from "./image.mjs";
 
 const [mode, ...rest] = process.argv.slice(2);
 if (rest.length || (mode !== undefined && mode !== "--setup")) {
   throw new Error("Usage: node scripts/alpine/smoke.mjs [--setup]");
 }
-process.env.UNKERNEL_CACHE_DIR ??= fileURLToPath(new URL("./.cache/", import.meta.url));
-// Use the release selected by the lockfile, not an ambient image mirror.
-delete process.env.UNKERNEL_RELEASE_URL;
-
 const timeout = setTimeout(() => {
   console.error("Timed out preparing or running the Alpine guest (120 s).");
   process.exit(124);
 }, 120_000);
 
 try {
-  const distro = await fetchDistro("alpine");
-  const expected = "dc82c43f120ba8e0ff9444dc80da489519c8e97fcd9c979b99630e12f297046a";
-  const actual = createHash("sha256").update(await readFile(distro)).digest("hex");
-  assert.equal(actual, expected, "Unexpected Alpine image SHA-256");
+  const distro = await verifiedAlpineImage();
   if (mode === "--setup") {
     console.log("Verified Alpine image:", distro);
   } else {

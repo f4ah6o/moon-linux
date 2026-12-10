@@ -32,7 +32,8 @@ moon test --target js
 moon test --target native
 moon run cmd/main
 ```
-## Real Alpine shell baseline
+
+## Real Alpine shell checks
 
 The MoonBit demo above exercises the portable interfaces with test inputs;
 its AArch64 result is a stub. To verify a real Alpine aarch64 shell separately
@@ -51,4 +52,17 @@ the image against the SHA-256 pinned in this checkout. The default
 image cache stays in the ignored scripts/alpine/.cache/ directory.
 The smoke test boots the image with no guest network or host mounts, verifies
 Alpine/aarch64, and asserts real shell output and exit codes. It does **not**
-connect the upstream runtime to MoonBit's PortableEngine runner.
+exercise the MoonBit runner. For an end-to-end check via MoonBit instead,
+after setup run:
+
+```sh
+./scripts/alpine/moonbit-smoke.sh
+```
+
+This Node.js-only check builds the MoonBit JS target, reads the real
+`/bin/sh` ELF from the pinned image into a MoonBit in-memory VFS, and runs it
+through `PortableEngine.set_kwemu_runner`. It checks binary stdin, stdout,
+stderr and both normal and nonzero exits. The runner checks that the requested
+ELF matches the one in the guest image, and boots a fresh, network-disabled
+guest per call. It is a smoke runner for the image's shell, not a general
+VFS mount, an interactive VM or a browser/native backend.

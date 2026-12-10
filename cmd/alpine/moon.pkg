@@ -1,0 +1,11 @@
+import {
+  "f4ah6o/moon-linux/engine",
+  "f4ah6o/moon-linux/fs",
+  "f4ah6o/moon-linux/net",
+  "f4ah6o/moon-linux/offload",
+  "f4ah6o/moon-linux/binfmt",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "-all+js"
