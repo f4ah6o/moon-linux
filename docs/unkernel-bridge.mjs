@@ -52,6 +52,7 @@ async function startKernel({
   extraCommands = {},
   enableDropMount = false,
   initialDropFiles = null,
+  net = null,
   onOutput = () => {},
   onStatus = () => {},
   onTrace = () => {},
@@ -202,6 +203,7 @@ async function startKernel({
   };
 
   const opts = { memoryMiB, shm: true, commands };
+  if (net) opts.net = net;
   const dropFs = enableDropMount ? new sdk.MemoryFs(initialDropFiles || {}) : null;
   if (dropFs) {
     opts.mounts = { "/mnt/drop": dropFs };

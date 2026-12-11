@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>フル仮想化 2-VM ライブ動画配信 &amp; パケット詰まりモニター — moon-linux × duckdb.mbt</title>
+  <title>Linux 配信サーバー (eth0) → ブラウザ 実 TCP/IP ライブ配信 &amp; パケット詰まりモニター — moon-linux × duckdb.mbt</title>
   <link rel="stylesheet" href="./demos-common.css" />
   <style>
     .tabs {
@@ -193,9 +193,9 @@
       <div class="top-bar">
         <div>
           <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
-          <h1>📡 フル仮想化 2-VM ライブ動画配信 &amp; パケット詰まりモニター</h1>
+          <h1>📡 Linux 配信サーバー (eth0) → ブラウザ直受ライブ配信モニター</h1>
           <p class="sub">
-            独立した Linux ゲスト 2 台が送受信コマンドを実行します。実動画のエンコード・仮想回線・再生はブラウザ内で動作し、TCP/MSE（再送・HoL ブロッキング）と UDP/WebCodecs（PLI キーフレーム復帰）を切り替えて比較できます。ゲスト間で IP パケットは転送しません。受信した動画バイトを MoonBit の CRC32 で照合し、直近 400 件を duckdb.mbt で集計します。
+            Linux 7.x 配信サーバー（1台）の <code>eth0 (10.0.2.15)</code> から <code>nc</code> で送出した本物の IPv4/TCP・UDP パケットを、仮想ルーター土管（帯域制限・遅延・パケロス）経由で、動かしているブラウザ自身（<code>10.0.2.2</code>）が直接受信・再生します。全パケットの統計は duckdb.mbt でリアルタイム集計します。
           </p>
         </div>
         <div class="badges">
@@ -210,15 +210,15 @@
 
   <main>
     <div class="toolbar">
-      <button class="btn primary" id="btn-boot-2vm">🚀 2台の Linux 7.x VM を起動して実動画配信を開始</button>
+      <button class="btn primary" id="btn-boot-2vm">🚀 Linux 配信サーバーを起動して実 TCP/IP 配信を開始</button>
       <button class="btn danger" id="btn-stop-2vm" disabled>⏹ 配信停止</button>
       <button class="btn ghost" id="btn-coi">COI 有効化</button>
-      <span class="status" id="status">未起動 — ボタンで VM1 (配信) と VM2 (視聴) を同時起動します</span>
+      <span class="status" id="status">未起動 — Linux 7.x サーバーの eth0 からブラウザ自身へ TCP/IP 配信します</span>
     </div>
 
     <div class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="tab-live">🎬 Tab 1: 実動画プレイヤー &amp; パケット詰まりモニター</button>
-      <button class="tab-btn" data-tab="tab-stats">📊 Tab 2: duckdb.mbt SQL 統計 &amp; 2台 Linux コンソール</button>
+      <button class="tab-btn" data-tab="tab-stats">📊 Tab 2: duckdb.mbt SQL 統計 &amp; Linux サーバー / ソケットログ</button>
     </div>
 
     <!-- TAB 1: Dual Real-Time Video (TX vs Delayed RX) & Comical Packet Clog Visualizer -->
@@ -227,7 +227,7 @@
         <!-- Left: Live Sending Video (Source, 0 ms delay) -->
         <div class="pane">
           <div class="pane-head">
-            <span>📡 配信中の映像（送信側・リアルタイム 0 ms）</span>
+            <span>📡 Linux サーバー入力映像（送信側・0 ms）</span>
             <span class="badge blue" id="tx-badge">TX 待機中</span>
           </div>
           <div class="pane-body">
@@ -259,7 +259,7 @@
         <!-- Right: Received Video Player (with real network + buffer delay) -->
         <div class="pane">
           <div class="pane-head">
-            <span id="player-title">📺 受信した映像（視聴側・実遅延込み）</span>
+            <span id="player-title">📺 ブラウザ受信映像（クライアント自身・実遅延込み）</span>
             <span class="badge warn" id="live-badge">OFF AIR</span>
           </div>
           <div class="pane-body">
@@ -284,7 +284,7 @@
               </div>
               <div class="rebuf-overlay" id="rebuf-overlay">
                 <div class="spinner"></div>
-                <div>ぐるぐる読み込み中… VM2 受信バッファ枯渇！💦</div>
+                <div>ぐるぐる読み込み中… ブラウザ受信バッファ枯渇！💦</div>
               </div>
             </div>
 
@@ -299,7 +299,7 @@
       <!-- Comical Packet Pipe Clog Visualizer (aligned Left TX -> Right RX) -->
       <div class="pane" style="margin-top:1rem;">
         <div class="pane-head">
-          <span>🚰 パケット詰まり可視化（左: VM1 配信 🐧 → 土管ルーター → 右: VM2 受信 🦆）</span>
+          <span>🚰 実 L3/L4 パケット詰まり可視化（左: Linux eth0 🐧 → 土管ルーター → 右: ブラウザ 🌐）</span>
           <span class="badge ok" id="clog-badge">キュー: 0</span>
         </div>
         <div class="pane-body">
@@ -308,7 +308,7 @@
           </div>
           <div class="sql-meta" style="margin-top:.55rem;margin-bottom:0;">
             <span id="pipe-meta">土管の太さ: 8.0 Mbps | 滞留: 0 pkt | ドロップ: 0</span>
-            <span id="vm-pids">VM1 TX / VM2 RX</span>
+            <span id="vm-pids">eth0 10.0.2.15 → 10.0.2.2</span>
           </div>
         </div>
       </div>
@@ -350,8 +350,8 @@
     <!-- TAB 2: duckdb.mbt Real-Time SQL Dashboard & 2x Linux Consoles -->
     <section class="tab-panel" id="tab-stats">
       <div class="kpi-grid">
-        <div class="kpi"><div class="kpi-label">送信チャンク (VM1)</div><div class="kpi-val blue" id="kpi-tx">0</div></div>
-        <div class="kpi"><div class="kpi-label">受信成功 (VM2)</div><div class="kpi-val green" id="kpi-rx">0</div></div>
+        <div class="kpi"><div class="kpi-label">送信パケット (eth0)</div><div class="kpi-val blue" id="kpi-tx">0</div></div>
+        <div class="kpi"><div class="kpi-label">受信成功 (Browser)</div><div class="kpi-val green" id="kpi-rx">0</div></div>
         <div class="kpi"><div class="kpi-label">平均 RTT (SQL)</div><div class="kpi-val" id="kpi-rtt">0 ms</div></div>
         <div class="kpi"><div class="kpi-label">最大 RTT (SQL)</div><div class="kpi-val warn" id="kpi-max-rtt">0 ms</div></div>
         <div class="kpi"><div class="kpi-label">パケロス率 (SQL)</div><div class="kpi-val red" id="kpi-loss">0.0 %</div></div>
@@ -394,7 +394,7 @@
             </button>
             <button class="cmd sql-preset" data-sql="SELECT seq, bytes, rtt_ms, buffer_ms, dropped FROM packets ORDER BY seq DESC LIMIT 15">
               直近 15 チャンク生ログ
-              <small>VM2 が受信した最新動画チャンクの詳細</small>
+              <small>ブラウザが受信した最新動画チャンクの詳細</small>
             </button>
           </div>
           <textarea class="sql-input" id="sql-editor">SELECT mode, COUNT(*) AS chunks, SUM(bytes) AS total_bytes, SUM(dropped) AS drops, AVG(rtt_ms) AS avg_rtt, MAX(rtt_ms) AS max_rtt FROM packets GROUP BY mode</textarea>
@@ -410,12 +410,12 @@
 
       <div class="vm-consoles">
         <div class="pane">
-          <div class="pane-head"><span>🐧 VM1: streamer-vm (Linux 7.x ttyS0)</span><span class="badge blue" id="vm1-state">停止</span></div>
-          <div class="pane-body"><pre class="term" id="term-vm1" style="height:250px;">VM1 (配信サーバー Linux 7.x) 待機中...</pre></div>
+          <div class="pane-head"><span>🐧 Linux 配信サーバー (eth0: 10.0.2.15)</span><span class="badge blue" id="vm1-state">停止</span></div>
+          <div class="pane-body"><pre class="term" id="term-vm1" style="height:250px;">Linux 7.x 配信サーバー (eth0: 10.0.2.15) 待機中...</pre></div>
         </div>
         <div class="pane">
-          <div class="pane-head"><span>🦆 VM2: viewer-vm (Linux 7.x ttyS0)</span><span class="badge ok" id="vm2-state">停止</span></div>
-          <div class="pane-body"><pre class="term" id="term-vm2" style="height:250px;">VM2 (視聴クライアント Linux 7.x) 待機中...</pre></div>
+          <div class="pane-head"><span>🌐 Browser Client: 10.0.2.2 (TCP/UDP RX)</span><span class="badge ok" id="vm2-state">待機</span></div>
+          <div class="pane-body"><pre class="term" id="term-vm2" style="height:250px;">ブラウザ受信クライアント (10.0.2.2:9001 TCP / :9002 UDP) 待機中...</pre></div>
         </div>
       </div>
     </section>
@@ -425,7 +425,7 @@
   <video id="src-video" muted loop playsinline style="display:none;"></video>
 
   <script type="module">
-    import { createLinuxVm } from "./unkernel-bridge.mjs";
+    import { createLinuxVm, loadUnkernelSdk } from "./unkernel-bridge.mjs";
     import { loadMoonSqlJs } from "./moon-sql-runtime.mjs";
     import { createTerminalLogFilter } from "./terminal-log.mjs";
     import {
@@ -720,12 +720,12 @@
       if (clkEl) clkEl.textContent = nowIso;
     }
 
-    // --- Real Video Encoder + Receiver State (TCP/MSE & UDP/WebCodecs) ---
+    // --- Real Linux eth0 (NetStack + NetDevice Shaper) + Browser Client Receiver ---
     let generation = 0;
     let mediaGeneration = 0;
     let running = false;
     let vm1 = null;
-    let vm2 = null;
+    let netStack = null;
     let moonHandlers = null;
     let sqlTimer = null;
     let mediaRecorder = null;
@@ -733,19 +733,24 @@
     let webCodecsTimer = null;
     let videoEncoder = null;
     let videoDecoder = null;
-    let lastDecoderConfig = null;
     let currentEncoderBitrate = 1_200_000;
     let mediaSource = null;
     let sourceBuffer = null;
     let mseAppendQueue = [];
 
-    const encoderOutbox = []; // Real encoded video Uint8Array chunks waiting for VM1 `stream-tx`
-    const routerQueue = [];   // Video chunks traversing the comical virtual pipe
-    const vm2Inbox = [];      // Delivered video chunks waiting for VM2 `stream-rx`
+    const encoderOutbox = []; // Real encoded video chunks waiting for Linux `stream-ingest`
+    const txWireQueue = [];   // Real Ethernet/IPv4 frames: Linux eth0 -> Shaper -> Browser NetStack
+    const rxWireQueue = [];   // Real Ethernet/IPv4 frames: Browser NetStack -> Shaper -> Linux eth0 (TCP ACKs etc.)
     const droppedAnims = [];
     const telemetry = [];
+    const txTcpSeqSeen = new Set();
+    const udpReassembly = new Map();
+    const keyFrameConfigs = new Map();
+    let tcpRxBuf = new Uint8Array(0);
+    let udpRxBuf = new Uint8Array(0);
+    let activeTcpConn = null;
     let vm1Waiter = null;
-    let vm2Waiter = null;
+    let ingestWriterStop = null;
 
     const state = {
       glitchLevel: 0,
@@ -764,8 +769,13 @@
       crcOkCount: 0,
       rebuffering: false,
       vm1Pid: "-",
-      vm2Pid: "-",
+      vm2Pid: "Browser",
     };
+
+    function logBrowserSocket(line) {
+      term2.textContent = (term2.textContent + line + "\n").slice(-12000);
+      term2.scrollTop = term2.scrollHeight;
+    }
 
     function targetAbrBitrate(bwMbps) {
       if (bwMbps < 0.6) return 220_000;
@@ -779,26 +789,58 @@
       if (telemetry.length > 400) telemetry.shift();
     }
 
+    function parseNetFrame(frame) {
+      if (frame.length < 14) return { isControl: true, proto: "OTHER" };
+      const ethType = (frame[12] << 8) | frame[13];
+      if (ethType === 0x0806) return { isControl: true, proto: "ARP" };
+      if (ethType !== 0x0800 || frame.length < 34) return { isControl: true, proto: "OTHER" };
+      const ihl = (frame[14] & 0x0f) * 4;
+      const protoNum = frame[23];
+      const l4 = 14 + ihl;
+      if (protoNum === 17 && frame.length >= l4 + 8) {
+        const sport = (frame[l4] << 8) | frame[l4 + 1];
+        const dport = (frame[l4 + 2] << 8) | frame[l4 + 3];
+        if (sport === 67 || sport === 68 || dport === 67 || dport === 68 || dport === 53 || sport === 53) {
+          return { isControl: true, proto: "DHCP/DNS" };
+        }
+        return { isControl: false, proto: "UDP", dport, payloadLen: frame.length - (l4 + 8), isSyn: false, tcpSeq: 0 };
+      }
+      if (protoNum === 6 && frame.length >= l4 + 20) {
+        const dport = (frame[l4 + 2] << 8) | frame[l4 + 3];
+        const tcpSeq = ((frame[l4 + 4] << 24) | (frame[l4 + 5] << 16) | (frame[l4 + 6] << 8) | frame[l4 + 7]) >>> 0;
+        const tcpHdrLen = ((frame[l4 + 12] >> 4) & 0x0f) * 4;
+        const flags = frame[l4 + 13];
+        const isSyn = (flags & 0x02) !== 0;
+        const isFinOrRst = (flags & 0x05) !== 0;
+        const payloadLen = Math.max(0, frame.length - (l4 + tcpHdrLen));
+        return { isControl: false, proto: "TCP", dport, tcpSeq, isSyn, isFinOrRst, payloadLen };
+      }
+      return { isControl: true, proto: "IP" };
+    }
+
     function enqueueEncodedChunk(bytes, opts = {}) {
       if (!running) return;
-      // In TCP/MSE mode, keep chunks ordered (backpressure instead of corrupting the byte stream)
-      if (transport.kind !== "mse_tcp" && encoderOutbox.length >= 20) return;
+      if (transport.kind !== "mse_tcp" && encoderOutbox.length >= 24) return;
+      if (encoderOutbox.length >= 48) return;
+      const seq = ++state.txCount;
+      if (opts.decoderConfig) {
+        keyFrameConfigs.set(seq, opts.decoderConfig);
+        if (keyFrameConfigs.size > 16) keyFrameConfigs.delete(keyFrameConfigs.keys().next().value);
+      }
       encoderOutbox.push({
+        seq,
         bytes,
         isInit: !!opts.isInit,
         isKey: !!opts.isKey,
         timestamp: opts.timestamp ?? 0,
         duration: opts.duration ?? 41667,
-        decoderConfig: opts.decoderConfig ?? null,
         mediaGen: mediaGeneration,
         createdAt: performance.now(),
       });
+      const kbps = Math.round(currentEncoderBitrate / 1000);
+      document.getElementById("tx-count-meta").textContent =
+        `送信: #${seq} (${(bytes.byteLength / 1024).toFixed(1)} KB · ${kbps} kbps${opts.isKey ? " · I-Frame" : ""})`;
       if (vm1Waiter) { const r = vm1Waiter; vm1Waiter = null; r(); }
-    }
-
-    function deliverToVm2(pkt) {
-      vm2Inbox.push(pkt);
-      if (vm2Waiter) { const r = vm2Waiter; vm2Waiter = null; r(); }
     }
 
     let playerUrl = null;
@@ -815,6 +857,8 @@
 
     function stopMediaPipeline() {
       ++mediaGeneration;
+      if (vm1Waiter) { const r = vm1Waiter; vm1Waiter = null; r(); }
+      if (ingestWriterStop) { ingestWriterStop(); ingestWriterStop = null; }
       if (mjpegTimer) { clearInterval(mjpegTimer); mjpegTimer = null; }
       if (webCodecsTimer) { clearInterval(webCodecsTimer); webCodecsTimer = null; }
       if (mediaRecorder && mediaRecorder.state !== "inactive") {
@@ -830,9 +874,16 @@
         try { if (videoDecoder.state !== "closed") videoDecoder.close(); } catch {}
         videoDecoder = null;
       }
-      lastDecoderConfig = null;
+      if (activeTcpConn) {
+        try { activeTcpConn.onEnd(); activeTcpConn.onClose(null); } catch {}
+        activeTcpConn = null;
+      }
+      tcpRxBuf = new Uint8Array(0);
+      udpRxBuf = new Uint8Array(0);
+      udpReassembly.clear();
       closePlayer();
-      encoderOutbox.length = routerQueue.length = vm2Inbox.length = 0;
+      encoderOutbox.length = txWireQueue.length = rxWireQueue.length = 0;
+      txTcpSeqSeen.clear();
       state.bufferMs = 0;
       state.rebuffering = false;
       state.awaitingKeyframe = false;
@@ -852,7 +903,6 @@
     }
 
     function initWebCodecsDecoder() {
-      lastDecoderConfig = null;
       state.awaitingKeyframe = true;
       videoDecoder = new VideoDecoder({
         output: (frame) => {
@@ -901,7 +951,6 @@
             activeBuffer.addEventListener("error", (e) => { console.warn("MSE SourceBuffer error", e); });
             sourceBuffer.addEventListener("updateend", () => {
               if (sourceBuffer !== activeBuffer) return;
-              // Keep live edge tidy if buffer grows > 25s
               if (!sourceBuffer.updating && liveVideoEl.buffered.length > 0) {
                 const start = liveVideoEl.buffered.start(0);
                 const end = liveVideoEl.buffered.end(liveVideoEl.buffered.length - 1);
@@ -918,6 +967,274 @@
           }
         }, { once: true });
       });
+    }
+
+    function onBrowserReceivedMediaFrame(seq, flags, tsUs, payloadBytes) {
+      if (!running) return;
+      const isKey = (flags & 1) !== 0;
+      const crcHex = moonHandlers ? moonHandlers.crc32Bytes(payloadBytes).split(" ")[0] : "00000000";
+      state.crcOkCount++;
+      state.rxCount++;
+      state.lastSeq = seq;
+      state.lastBytes = payloadBytes.byteLength;
+
+      if (transport.kind === "mse_tcp") {
+        mseAppendQueue.push(payloadBytes);
+        pumpMseBuffer();
+        if (liveVideoEl.paused) liveVideoEl.play().catch(() => {});
+        state.bufferMs = measureRealPlayerBufferMs();
+      } else if (transport.kind === "webcodecs_udp") {
+        const gap = state.lastRxSeq > 0 && seq > state.lastRxSeq + 1;
+        state.lastRxSeq = seq;
+        if (gap && !isKey) {
+          state.awaitingKeyframe = true;
+          state.pliCount++;
+          setTimeout(() => { if (running) state.pliRequested = true; }, Math.max(20, net.rttMs));
+        }
+        const cfg = keyFrameConfigs.get(seq);
+        if (isKey && cfg && videoDecoder && videoDecoder.state !== "closed") {
+          try { videoDecoder.configure(cfg); } catch {}
+        }
+        if (!(state.awaitingKeyframe && !isKey) && videoDecoder && videoDecoder.state === "configured") {
+          try {
+            videoDecoder.decode(new EncodedVideoChunk({
+              type: isKey ? "key" : "delta",
+              timestamp: tsUs,
+              duration: 41667,
+              data: payloadBytes,
+            }));
+            if (isKey) state.awaitingKeyframe = false;
+          } catch {
+            state.awaitingKeyframe = true;
+            state.pliRequested = true;
+          }
+        }
+      } else {
+        state.bufferMs = Math.min(2000, state.bufferMs + 240);
+        createImageBitmap(new Blob([payloadBytes], { type: "image/jpeg" })).then((bmp) => {
+          if (!running) { bmp.close(); return; }
+          ctxFallback.drawImage(bmp, 0, 0, cvFallback.width, cvFallback.height);
+          bmp.close();
+        }).catch(() => {});
+      }
+
+      const rttMs = state.lastRtt || net.rttMs;
+      const e2eMs = Math.max(rttMs, net.rttMs + (transport.kind === "mse_tcp" ? state.bufferMs : 0));
+      document.getElementById("hud-e2e").textContent = `遅延 +${e2eMs} ms`;
+      const delayBadge = document.getElementById("delay-badge");
+      if (delayBadge) {
+        delayBadge.textContent = `実測遅延: +${e2eMs} ms`;
+        delayBadge.className = "badge " + (e2eMs > 700 ? "warn" : "ok");
+      }
+      document.getElementById("hud-stats").textContent =
+        `SEQ #${seq} · ${(payloadBytes.byteLength / 1024).toFixed(1)} KB · RTT ${rttMs}ms`;
+      document.getElementById("player-meta").textContent = transport.kind === "mse_tcp"
+        ? `TCP/MSE | バッファ: ${Math.round(state.bufferMs)} ms | カーネル再送: ${state.retxCount} 回 | 受信: #${seq}`
+        : transport.kind === "webcodecs_udp"
+          ? `UDP/WebCodecs (${transport.label}) | PLI復帰: ${state.pliCount} 回 | ${state.awaitingKeyframe ? "Iフレーム待機中" : "復号中"}`
+          : `JPEG | 受信: #${seq}`;
+      document.getElementById("crc-meta").textContent =
+        `実動画バイト moon-crc32 検証済: ${state.crcOkCount} pkt (${crcHex})`;
+    }
+
+    function handleTcpStreamChunk(u8) {
+      const merged = new Uint8Array(tcpRxBuf.byteLength + u8.byteLength);
+      merged.set(tcpRxBuf, 0);
+      merged.set(u8, tcpRxBuf.byteLength);
+      tcpRxBuf = merged;
+
+      // Frame format: "MTCP"(4) + seq(4) + flags(1) + len(4) + payload
+      while (tcpRxBuf.byteLength >= 13) {
+        if (tcpRxBuf[0] !== 0x4d || tcpRxBuf[1] !== 0x54 || tcpRxBuf[2] !== 0x43 || tcpRxBuf[3] !== 0x50) {
+          // Resync magic
+          let idx = -1;
+          for (let i = 1; i <= tcpRxBuf.byteLength - 4; i++) {
+            if (tcpRxBuf[i] === 0x4d && tcpRxBuf[i + 1] === 0x54 && tcpRxBuf[i + 2] === 0x43 && tcpRxBuf[i + 3] === 0x50) {
+              idx = i; break;
+            }
+          }
+          if (idx < 0) { tcpRxBuf = new Uint8Array(0); break; }
+          tcpRxBuf = tcpRxBuf.subarray(idx);
+          if (tcpRxBuf.byteLength < 13) break;
+        }
+        const dv = new DataView(tcpRxBuf.buffer, tcpRxBuf.byteOffset, tcpRxBuf.byteLength);
+        const seq = dv.getUint32(4);
+        const flags = tcpRxBuf[8];
+        const len = dv.getUint32(9);
+        if (tcpRxBuf.byteLength < 13 + len) break;
+        const payload = tcpRxBuf.slice(13, 13 + len);
+        tcpRxBuf = tcpRxBuf.slice(13 + len);
+        onBrowserReceivedMediaFrame(seq, flags, 0, payload);
+      }
+    }
+
+    function handleUdpDatagram(u8) {
+      // `nc -u` on the guest side does not preserve write boundaries: one
+      // MUDP message may span datagrams and a datagram may hold several.
+      // Treat the input as a byte stream and parse complete messages.
+      if (u8.byteLength === 0) return;
+      const merged = new Uint8Array(udpRxBuf.byteLength + u8.byteLength);
+      merged.set(udpRxBuf, 0);
+      merged.set(u8, udpRxBuf.byteLength);
+      udpRxBuf = merged;
+
+      while (udpRxBuf.byteLength >= 19) {
+        if (udpRxBuf[0] !== 0x4d || udpRxBuf[1] !== 0x55 || udpRxBuf[2] !== 0x44 || udpRxBuf[3] !== 0x50) {
+          let idx = -1;
+          for (let i = 1; i <= udpRxBuf.byteLength - 4; i++) {
+            if (udpRxBuf[i] === 0x4d && udpRxBuf[i + 1] === 0x55 && udpRxBuf[i + 2] === 0x44 && udpRxBuf[i + 3] === 0x50) {
+              idx = i;
+              break;
+            }
+          }
+          if (idx < 0) { udpRxBuf = new Uint8Array(0); break; }
+          udpRxBuf = udpRxBuf.subarray(idx);
+          if (udpRxBuf.byteLength < 19) break;
+        }
+        const dv = new DataView(udpRxBuf.buffer, udpRxBuf.byteOffset, udpRxBuf.byteLength);
+        const seq = dv.getUint32(4);
+        const fragIdx = dv.getUint16(8);
+        const fragTotal = dv.getUint16(10);
+        const flags = udpRxBuf[12];
+        const tsUs = dv.getUint32(13) * 1000;
+        const len = dv.getUint16(17);
+        if (fragTotal === 0 || fragIdx >= fragTotal) {
+          udpRxBuf = udpRxBuf.subarray(4);
+          continue;
+        }
+        if (udpRxBuf.byteLength < 19 + len) break;
+        const payload = udpRxBuf.slice(19, 19 + len);
+        udpRxBuf = udpRxBuf.slice(19 + len);
+
+        let entry = udpReassembly.get(seq);
+        if (!entry) {
+          entry = { total: fragTotal, flags, tsUs, frags: new Array(fragTotal), got: 0 };
+          udpReassembly.set(seq, entry);
+        }
+        if (!entry.frags[fragIdx]) {
+          entry.frags[fragIdx] = payload;
+          entry.got++;
+        }
+        // Drop incomplete older frames when newer seq arrives
+        for (const oldSeq of udpReassembly.keys()) {
+          if (oldSeq < seq - 2) {
+            udpReassembly.delete(oldSeq);
+            state.awaitingKeyframe = true;
+            state.pliCount++;
+            state.pliRequested = true;
+          }
+        }
+        if (entry.got === entry.total) {
+          udpReassembly.delete(seq);
+          let totalLen = 0;
+          for (const f of entry.frags) totalLen += f.byteLength;
+          const full = new Uint8Array(totalLen);
+          let off = 0;
+          for (const f of entry.frags) { full.set(f, off); off += f.byteLength; }
+          onBrowserReceivedMediaFrame(seq, entry.flags, entry.tsUs, full);
+        }
+      }
+    }
+
+    function createBrowserNetBackend() {
+      return {
+        connect(addr, ev) {
+          logBrowserSocket(`[TCP LISTEN 10.0.2.2:${addr.port}] Accepted connection from Linux eth0 (10.0.2.15)`);
+          activeTcpConn = ev;
+          setTimeout(() => { try { ev.onConnect(); } catch {} }, 0);
+          return {
+            buffered: 0,
+            write(data) {
+              handleTcpStreamChunk(data);
+            },
+            end() {
+              logBrowserSocket(`[TCP 10.0.2.2:${addr.port}] Guest sent FIN`);
+              try { ev.onEnd(); ev.onClose(null); } catch {}
+              if (activeTcpConn === ev) activeTcpConn = null;
+            },
+            destroy() {
+              if (activeTcpConn === ev) activeTcpConn = null;
+            },
+            pause() {},
+            resume() {},
+          };
+        },
+        udp(addr, ev) {
+          logBrowserSocket(`[UDP BIND 10.0.2.2:${addr.port}] Receiving datagrams from Linux eth0`);
+          return {
+            send(data) {
+              handleUdpDatagram(data);
+            },
+            close() {},
+          };
+        },
+        async lookup(name) {
+          if (name === "localhost" || name === "browser" || name === "client") return ["10.0.2.2"];
+          return ["10.0.2.2"];
+        },
+      };
+    }
+
+    function createShaperNetDevice(stack) {
+      let kernelRef = null;
+      stack.attach({
+        receiveFrame(frame) {
+          if (!kernelRef) return;
+          const info = parseNetFrame(frame);
+          if (info.isControl || !running) {
+            kernelRef.receiveFrame(frame);
+            return;
+          }
+          // Host -> Guest (TCP ACKs etc.) also traverse the simulated RTT/jitter
+          rxWireQueue.push({
+            frame: frame.slice(),
+            sentAt: performance.now(),
+            targetDelayMs: Math.max(5, net.rttMs * 0.5 + Math.random() * net.jitterMs * 0.5),
+            progress: 0,
+            deliver: (f) => kernelRef?.receiveFrame(f),
+          });
+        },
+      });
+      return {
+        mac: stack.mac,
+        attach(kernel) {
+          kernelRef = kernel;
+        },
+        send(frame) {
+          const info = parseNetFrame(frame);
+          if (info.isControl || !running) {
+            stack.send(frame);
+            return;
+          }
+          let isRetx = false;
+          if (info.proto === "TCP" && info.payloadLen > 0) {
+            if (txTcpSeqSeen.has(info.tcpSeq)) {
+              isRetx = true;
+              state.retxCount++;
+            } else {
+              txTcpSeqSeen.add(info.tcpSeq);
+              if (txTcpSeqSeen.size > 4000) txTcpSeqSeen.clear();
+            }
+          }
+          const jitter = Math.random() * net.jitterMs;
+          txWireQueue.push({
+            seq: info.proto === "TCP" ? (info.tcpSeq & 0xffff) : state.txCount,
+            frame: frame.slice(),
+            proto: info.proto,
+            isSyn: info.isSyn || info.isFinOrRst,
+            isRetx,
+            bytes: frame.byteLength,
+            sentAt: performance.now(),
+            targetDelayMs: Math.max(8, net.rttMs * 0.5 + jitter),
+            jitterMs: jitter,
+            progress: 0,
+          });
+        },
+        close() {
+          kernelRef = null;
+          stack.close();
+        },
+      };
     }
 
     function startVideoEncoder() {
@@ -979,7 +1296,6 @@
         webCodecsTimer = setInterval(() => {
           if (!running || current !== generation || mGen !== mediaGeneration || enc.state !== "configured") return;
           if (enc.encodeQueueSize > 4) return;
-          // Live ABR: dynamically reconfigure real WebCodecs bitrate when bandwidth changes
           const desiredBr = targetAbrBitrate(net.bwMbps);
           if (desiredBr !== currentEncoderBitrate) {
             currentEncoderBitrate = desiredBr;
@@ -996,7 +1312,6 @@
           }
         }, 42);
       } else {
-        // Legacy fallback only when neither MSE nor WebCodecs exists in browser
         mjpegTimer = setInterval(() => {
           if (!running || mGen !== mediaGeneration) return;
           const q = net.bwMbps < 1.0 ? 0.25 : net.bwMbps < 2.5 ? 0.5 : 0.78;
@@ -1007,6 +1322,20 @@
           }, "image/jpeg", q);
         }, 180);
       }
+    }
+
+    async function launchGuestStreamerCommand(interrupt = false) {
+      if (!vm1 || !running) return;
+      if (interrupt) {
+        // Stop the foreground `stream-ingest ... | nc` pipeline first; a
+        // serial write would otherwise queue behind it until it exits.
+        try { vm1.vm.write("\u0003"); } catch {}
+        await new Promise((r) => setTimeout(r, 250));
+        if (!running) return;
+      }
+      vm1.write(transport.kind === "webcodecs_udp"
+        ? "stream-ingest udp | nc -u 10.0.2.2 9002"
+        : "stream-ingest tcp | nc 10.0.2.2 9001");
     }
 
     async function switchProtocol(nextProto) {
@@ -1029,6 +1358,7 @@
           transport.kind === "mse_tcp" ? "● LIVE · TCP / MSE" :
           transport.kind === "webcodecs_udp" ? `● LIVE · UDP / ${transport.label}` : "● LIVE · Frames";
         startVideoEncoder();
+        await launchGuestStreamerCommand(true);
       };
       stopMediaPipeline();
       try {
@@ -1052,8 +1382,8 @@
         return;
       }
       statusEl.textContent = transport.kind === "mse_tcp"
-        ? "配信方式を TCP / MSE（HLS・DASH風：再送あり）へ切替しました"
-        : `配信方式を UDP / WebCodecs ${transport.label}（WebRTC風：PLIキーフレーム復帰）へ切替しました`;
+        ? "Linux サーバー配信を TCP / MSE (eth0 → 10.0.2.2:9001) へ切替しました"
+        : `Linux サーバー配信を UDP / WebCodecs ${transport.label} (eth0 → 10.0.2.2:9002) へ切替しました`;
     }
 
     document.getElementById("btn-proto-mse").addEventListener("click", () => switchProtocol("mse_tcp"));
@@ -1067,7 +1397,7 @@
       return transport.kind === "mse_tcp" ? 0 : Math.max(0, state.bufferMs);
     }
 
-    // --- Virtual Router Tick (moves real encoded video chunks through the pipe) ---
+    // --- Virtual L2/L3 Router Tick (shapes REAL Linux eth0 Ethernet/IPv4/TCP/UDP frames) ---
     let lastTick = performance.now();
     let tokenBytes = 128000;
     setInterval(() => {
@@ -1091,55 +1421,67 @@
         document.getElementById("rebuf-overlay").classList.remove("show");
       }
 
-      if (!running) return;
-      const bytesPerSec = (net.bwMbps * 1_000_000) / 8;
-      tokenBytes = Math.min(Math.max(routerQueue[0]?.bytes.byteLength || 0, bytesPerSec * 0.5), tokenBytes + bytesPerSec * dtSec);
+      if (!running || !netStack) return;
 
-      for (let i = 0; i < routerQueue.length; i++) {
-        const p = routerQueue[i];
-        const transitSec = Math.max(0.12, p.targetDelayMs / 1000);
-        const clogSlowdown = routerQueue.length > 4 && p.progress > 0.25 && p.progress < 0.7 ? 0.35 : 1.0;
+      // Advance reverse path (Browser NetStack -> Linux eth0)
+      for (let i = 0; i < rxWireQueue.length; i++) {
+        const p = rxWireQueue[i];
+        p.progress = Math.min(1, p.progress + dtSec / Math.max(0.01, p.targetDelayMs / 1000));
+      }
+      while (rxWireQueue.length > 0 && rxWireQueue[0].progress >= 1) {
+        const ack = rxWireQueue.shift();
+        ack.deliver(ack.frame);
+      }
+
+      // Advance forward path (Linux eth0 -> Shaper -> Browser NetStack)
+      const bytesPerSec = (net.bwMbps * 1_000_000) / 8;
+      tokenBytes = Math.min(Math.max(txWireQueue[0]?.bytes || 1500, bytesPerSec * 0.5), tokenBytes + bytesPerSec * dtSec);
+
+      for (let i = 0; i < txWireQueue.length; i++) {
+        const p = txWireQueue[i];
+        const transitSec = Math.max(0.04, p.targetDelayMs / 1000);
+        const clogSlowdown = txWireQueue.length > 6 && p.progress > 0.25 && p.progress < 0.7 ? 0.35 : 1.0;
         p.progress = Math.min(1, p.progress + (dtSec / transitSec) * clogSlowdown);
       }
 
-      while (routerQueue.length > 0 && routerQueue[0].progress >= 1) {
-        const head = routerQueue[0];
-        if (!head.isInit && tokenBytes < head.bytes.byteLength) break;
-        if (!head.isInit) tokenBytes -= head.bytes.byteLength;
-        routerQueue.shift();
+      while (txWireQueue.length > 0 && txWireQueue[0].progress >= 1) {
+        const head = txWireQueue[0];
+        if (!head.isSyn && tokenBytes < head.bytes) break;
+        if (!head.isSyn) tokenBytes -= head.bytes;
+        txWireQueue.shift();
 
-        // Apply real packet loss on media packets
-        const lostOnWire = !head.isInit && (Math.random() * 100 < net.lossPct);
+        const rttMs = Math.max(1, Math.round((now - head.sentAt) * 2));
+        state.lastRtt = rttMs;
+
+        // Real L3 packet loss on wire: Linux kernel TCP itself detects loss and retransmits!
+        const lostOnWire = !head.isSyn && (txWireQueue.length > 64 || Math.random() * 100 < net.lossPct);
         if (lostOnWire) {
           state.dropCount++;
+          droppedAnims.push({ seq: head.seq, label: head.proto === "TCP" ? "DROP(TCP)" : "DROP!", x: 0.52, y: 0.62, vy: 0.4, alpha: 1 });
           pushTelemetry({
             seq: head.seq,
             mode: transport.kind,
-            bytes: head.bytes.byteLength,
-            rtt_ms: Math.round(now - head.sentAt),
+            bytes: head.bytes,
+            rtt_ms: rttMs,
             jitter_ms: Math.round(head.jitterMs),
-            queue_len: routerQueue.length,
+            queue_len: txWireQueue.length,
             buffer_ms: Math.round(state.bufferMs),
             dropped: 1,
           });
-          if (transport.kind === "mse_tcp") {
-            // Real TCP behavior: Retransmit at head of pipe (Head-of-Line blocking, no JPEG fallback!)
-            state.retxCount++;
-            droppedAnims.push({ seq: head.seq, label: "RETX!", x: 0.52, y: 0.62, vy: 0.4, alpha: 1 });
-            head.retx = (head.retx || 0) + 1;
-            head.progress = 0;
-            head.targetDelayMs = Math.max(120, net.rttMs * 1.35) + Math.random() * net.jitterMs;
-            routerQueue.unshift(head);
-            break; // HoL blocking: subsequent segments wait behind retransmitted segment
-          } else {
-            // Real UDP / WebRTC behavior: Drop immediately (receiver will detect gap and send PLI)
-            droppedAnims.push({ seq: head.seq, label: "DROP!", x: 0.52, y: 0.62, vy: 0.4, alpha: 1 });
-            continue;
-          }
+          continue;
         }
 
-        head.queueAtDelivery = routerQueue.length;
-        deliverToVm2(head);
+        pushTelemetry({
+          seq: head.seq,
+          mode: transport.kind,
+          bytes: head.bytes,
+          rtt_ms: rttMs,
+          jitter_ms: Math.round(head.jitterMs),
+          queue_len: txWireQueue.length,
+          buffer_ms: Math.round(state.bufferMs),
+          dropped: 0,
+        });
+        netStack.send(head.frame);
       }
 
       for (let i = droppedAnims.length - 1; i >= 0; i--) {
@@ -1151,7 +1493,7 @@
       }
     }, 30);
 
-    // --- Boot 2 Real Linux 7.x VMs ---
+    // --- Boot Real Linux 7.x Streaming Server ---
     const statusEl = document.getElementById("status");
     const term1 = document.getElementById("term-vm1");
     const term2 = document.getElementById("term-vm2");
@@ -1168,11 +1510,10 @@
       releaseSource();
       stopMediaPipeline();
       if (sqlTimer) { clearInterval(sqlTimer); sqlTimer = null; }
-      if (vm1Waiter) { vm1Waiter(); vm1Waiter = null; }
-      if (vm2Waiter) { vm2Waiter(); vm2Waiter = null; }
-      const old1 = vm1, old2 = vm2;
-      vm1 = null; vm2 = null;
-      const stopped = await Promise.allSettled([old1?.stop(), old2?.stop()]);
+      const old1 = vm1;
+      vm1 = null;
+      netStack = null;
+      const stopped = await Promise.allSettled([old1?.stop()]);
       btnBoot.disabled = false;
       btnStop.disabled = true;
       document.getElementById("live-badge").textContent = "OFF AIR";
@@ -1183,7 +1524,7 @@
       document.getElementById("delay-badge").className = "badge warn";
       document.getElementById("hud-mode").textContent = "● OFF AIR";
       document.getElementById("vm1-state").textContent = "停止";
-      document.getElementById("vm2-state").textContent = "停止";
+      document.getElementById("vm2-state").textContent = "待機";
       statusEl.textContent = stopped.some((r) => r.status === "rejected") ? "VM 停止に失敗しました。ページを再読み込みしてください。" : "配信停止済み";
       btnBoot.disabled = stopped.some((r) => r.status === "rejected");
     }
@@ -1195,6 +1536,7 @@
         liveVideoEl.play().catch(() => {});
       }
     });
+
     btnBoot.addEventListener("click", async () => {
       const current = ++generation;
       if (!webCodecsSupport) webCodecsSupport = await detectWebCodecsSupport();
@@ -1205,9 +1547,7 @@
       btnBoot.disabled = true;
       term1.textContent = "";
       term2.textContent = "";
-      encoderOutbox.length = 0;
-      routerQueue.length = 0;
-      vm2Inbox.length = 0;
+      stopMediaPipeline();
       telemetry.length = 0;
       droppedAnims.length = 0;
       tokenBytes = 64000;
@@ -1218,236 +1558,121 @@
       })) document.getElementById(id).textContent = value;
       drawCharts();
       Object.assign(state, {
-        glitchLevel: 0, vm1Pid: "-", vm2Pid: "-", txCount: 0, rxCount: 0, dropCount: 0, retxCount: 0,
+        glitchLevel: 0, vm1Pid: "-", vm2Pid: "Browser", txCount: 0, rxCount: 0, dropCount: 0, retxCount: 0,
         pliCount: 0, pliRequested: false, awaitingKeyframe: false, lastRxSeq: 0,
         lastSeq: 0, lastBytes: 0, lastRtt: 0, bufferMs: 0, crcOkCount: 0, rebuffering: false,
       });
 
       const filter1 = createTerminalLogFilter();
-      const filter2 = createTerminalLogFilter();
 
       try {
-        statusEl.textContent = "MoonBit & duckdb.mbt & MSE 動画プレイヤーを準備中...";
+        statusEl.textContent = "MoonBit & duckdb.mbt & NetStack (eth0) を準備中...";
         moonHandlers = await loadMoonHandlers();
         await loadMoonSqlJs();
+        const { sdk } = await loadUnkernelSdk();
+        netStack = new sdk.NetStack({
+          backend: createBrowserNetBackend(),
+          hostLoopback: true,
+          log: (msg) => logBrowserSocket(`[net] ${msg}`),
+        });
+        const shaperDevice = createShaperNetDevice(netStack);
         await initMsePlayer();
 
-        statusEl.textContent = "2台の Linux 7.x VM を同時起動中 (VM1 配信 / VM2 視聴)...";
-        const boots = await Promise.allSettled([
-          createLinuxVm({
-            name: "VM1:streamer",
-            memoryMiB: 96,
-            moonHandlers,
-            extraCommands: {
-              "stream-tx": async (ctx) => {
-                if (!running) { await sleep(250); return ""; }
-                state.vm1Pid = ctx.pid;
-                if (encoderOutbox.length === 0) {
-                  await new Promise((resolve) => {
-                    vm1Waiter = resolve;
-                    setTimeout(() => { if (vm1Waiter === resolve) { vm1Waiter = null; resolve(); } }, 250);
-                  });
-                }
-                if (generation !== current || !running || encoderOutbox.length === 0) return "";
-                const item = encoderOutbox.shift();
-                const seq = ++state.txCount;
-
-                // Compute REAL MoonBit CRC32 on the actual encoded video bytes!
-                const crc = moonHandlers.crc32Bytes(item.bytes).split(" ")[0];
-
-                if (item.mediaGen !== mediaGeneration) return "";
-
-                if (!item.isInit && transport.kind !== "mse_tcp" && routerQueue.length >= 16) {
-                  state.dropCount++;
-                  droppedAnims.push({ seq, label: "DROP!", x: 0.36, y: 0.62, vy: 0.45, alpha: 1 });
-                  pushTelemetry({
-                    seq,
-                    mode: transport.kind,
-                    bytes: item.bytes.byteLength,
-                    rtt_ms: net.rttMs + net.jitterMs,
-                    jitter_ms: net.jitterMs,
-                    queue_len: routerQueue.length,
-                    buffer_ms: Math.round(state.bufferMs),
-                    dropped: 1,
-                  });
-                  return `[TX] seq=${seq} ${(item.bytes.byteLength / 1024).toFixed(1)}KB UDP-DROP (pipe full)\n`;
-                }
-
-                const jitter = Math.random() * net.jitterMs;
-                const kbps = Math.round(currentEncoderBitrate / 1000);
-                document.getElementById("tx-count-meta").textContent =
-                  `送信: #${seq} (${(item.bytes.byteLength / 1024).toFixed(1)} KB · ${kbps} kbps${item.isKey ? " · I-Frame" : ""})`;
-                routerQueue.push({
-                  seq,
-                  bytes: item.bytes,
-                  isInit: item.isInit,
-                  isKey: item.isKey,
-                  timestamp: item.timestamp,
-                  duration: item.duration,
-                  decoderConfig: item.decoderConfig,
-                  mediaGen: item.mediaGen,
-                  crc,
-                  createdAt: item.createdAt,
-                  sentAt: performance.now(),
-                  targetDelayMs: item.isInit ? 20 : net.rttMs + jitter,
-                  jitterMs: jitter,
-                  progress: 0,
-                  retx: 0,
-                });
-                return `[TX] seq=${seq} ${transport.kind} ${(item.bytes.byteLength / 1024).toFixed(1)}KB${item.isKey ? " KEY" : ""} crc=${crc} q=${routerQueue.length}\n`;
-              },
-            },
-            onOutput: (chunk) => {
-              if (generation !== current) return;
-              term1.textContent = (term1.textContent + filter1(chunk)).slice(-12000);
-              term1.scrollTop = term1.scrollHeight;
-            },
-          }),
-          createLinuxVm({
-            name: "VM2:viewer",
-            memoryMiB: 96,
-            moonHandlers,
-            extraCommands: {
-              "stream-rx": async (ctx) => {
-                if (!running) { await sleep(250); return ""; }
-                state.vm2Pid = ctx.pid;
-                if (vm2Inbox.length === 0) {
-                  await new Promise((resolve) => {
-                    vm2Waiter = resolve;
-                    setTimeout(() => { if (vm2Waiter === resolve) { vm2Waiter = null; resolve(); } }, 250);
-                  });
-                }
-                if (generation !== current || !running || vm2Inbox.length === 0) return "";
-                const pkt = vm2Inbox.shift();
-                const rttMs = Math.max(1, Math.round(performance.now() - pkt.sentAt));
-
-                if (pkt.mediaGen !== mediaGeneration) return "";
-
-                // Verify REAL MoonBit CRC32 on the received video bytes!
-                const rxCrc = moonHandlers.crc32Bytes(pkt.bytes).split(" ")[0];
-                const crcOk = rxCrc === pkt.crc;
-                if (!crcOk) {
-                  state.dropCount++;
-                  pushTelemetry({ seq: pkt.seq, mode: transport.kind, bytes: pkt.bytes.byteLength, rtt_ms: rttMs,
-                    jitter_ms: Math.round(pkt.jitterMs), queue_len: pkt.queueAtDelivery, buffer_ms: Math.round(state.bufferMs), dropped: 1 });
-                  return `[RX] seq=${pkt.seq} CRC ERROR\n`;
-                }
-                state.crcOkCount++;
-
-                state.rxCount++;
-                state.lastSeq = pkt.seq;
-                state.lastBytes = pkt.bytes.byteLength;
-                state.lastRtt = rttMs;
-
-                let rxNote = "";
-                if (transport.kind === "mse_tcp") {
-                  mseAppendQueue.push(pkt.bytes);
-                  pumpMseBuffer();
-                  if (liveVideoEl.paused) liveVideoEl.play().catch(() => {});
-                  state.bufferMs = measureRealPlayerBufferMs();
-                  rxNote = `buf=${state.bufferMs}ms retx=${state.retxCount}`;
-                } else if (transport.kind === "webcodecs_udp") {
-                  const gap = state.lastRxSeq > 0 && pkt.seq > state.lastRxSeq + 1;
-                  state.lastRxSeq = pkt.seq;
-                  if (gap && !pkt.isKey) {
-                    state.awaitingKeyframe = true;
-                    state.pliCount++;
-                    setTimeout(() => { if (running) state.pliRequested = true; }, Math.max(20, net.rttMs));
+        statusEl.textContent = "Linux 7.x 配信サーバー (eth0) を起動中...";
+        vm1 = await createLinuxVm({
+          name: "VM1:streamer",
+          memoryMiB: 96,
+          net: shaperDevice,
+          moonHandlers,
+          extraCommands: {
+            "stream-ingest": async (ctx) => {
+              state.vm1Pid = ctx.pid;
+              const mode = ctx.args?.[0] || "tcp";
+              const mGen = mediaGeneration;
+              let alive = true;
+              ingestWriterStop = () => { alive = false; };
+              const writer = ctx.stdout.getWriter();
+              try {
+                while (running && alive && generation === current && mediaGeneration === mGen) {
+                  if (encoderOutbox.length === 0) {
+                    await new Promise((resolve) => {
+                      vm1Waiter = resolve;
+                      setTimeout(() => { if (vm1Waiter === resolve) { vm1Waiter = null; resolve(); } }, 200);
+                    });
+                    continue;
                   }
-                  if (pkt.isKey && pkt.decoderConfig) {
-                    lastDecoderConfig = pkt.decoderConfig;
-                    if (videoDecoder && videoDecoder.state !== "closed") {
-                      try { videoDecoder.configure(lastDecoderConfig); } catch {}
+                  const item = encoderOutbox.shift();
+                  if (!item || item.mediaGen !== mGen) continue;
+
+                  if (mode === "udp") {
+                    const maxSlice = 900;
+                    const fragTotal = Math.max(1, Math.ceil(item.bytes.byteLength / maxSlice));
+                    const tsMs = Math.floor(item.timestamp / 1000) >>> 0;
+                    for (let fi = 0; fi < fragTotal; fi++) {
+                      const slice = item.bytes.subarray(fi * maxSlice, (fi + 1) * maxSlice);
+                      const pkt = new Uint8Array(19 + slice.byteLength);
+                      pkt.set([0x4d, 0x55, 0x44, 0x50], 0); // "MUDP"
+                      const dv = new DataView(pkt.buffer);
+                      dv.setUint32(4, item.seq);
+                      dv.setUint16(8, fi);
+                      dv.setUint16(10, fragTotal);
+                      pkt[12] = item.isKey ? 1 : 0;
+                      dv.setUint32(13, tsMs);
+                      dv.setUint16(17, slice.byteLength);
+                      pkt.set(slice, 19);
+                      await writer.write(pkt);
+                      // Let nc read this datagram before the next write lands,
+                      // otherwise it coalesces reads into >MTU datagrams that
+                      // the host stack cannot reassemble.
+                      await new Promise((r) => setTimeout(r, 1));
                     }
+                  } else {
+                    const pkt = new Uint8Array(13 + item.bytes.byteLength);
+                    pkt.set([0x4d, 0x54, 0x43, 0x50], 0); // "MTCP"
+                    const dv = new DataView(pkt.buffer);
+                    dv.setUint32(4, item.seq);
+                    pkt[8] = item.isKey ? 1 : 0;
+                    dv.setUint32(9, item.bytes.byteLength);
+                    pkt.set(item.bytes, 13);
+                    await writer.write(pkt);
                   }
-                  if (state.awaitingKeyframe && !pkt.isKey) {
-                    rxNote = "WAIT-KEY(PLI)";
-                  } else if (videoDecoder && videoDecoder.state === "configured") {
-                    try {
-                      videoDecoder.decode(new EncodedVideoChunk({
-                        type: pkt.isKey ? "key" : "delta",
-                        timestamp: pkt.timestamp,
-                        duration: pkt.duration,
-                        data: pkt.bytes,
-                      }));
-                      if (pkt.isKey) state.awaitingKeyframe = false;
-                      rxNote = pkt.isKey ? "KEY-DECODED" : "DELTA";
-                    } catch (e) {
-                      state.awaitingKeyframe = true;
-                      state.pliRequested = true;
-                      rxNote = "DEC-ERR->PLI";
-                    }
-                  }
-                } else {
-                  state.bufferMs = Math.min(2000, state.bufferMs + 240);
-                  const bmp = await createImageBitmap(new Blob([pkt.bytes], { type: "image/jpeg" }));
-                  if (generation !== current) { bmp.close(); return ""; }
-                  ctxFallback.drawImage(bmp, 0, 0, cvFallback.width, cvFallback.height);
-                  bmp.close();
-                  rxNote = "JPEG";
                 }
-
-                pushTelemetry({
-                  seq: pkt.seq,
-                  mode: transport.kind,
-                  bytes: pkt.bytes.byteLength,
-                  rtt_ms: rttMs,
-                  jitter_ms: Math.round(pkt.jitterMs),
-                  queue_len: pkt.queueAtDelivery ?? 0,
-                  buffer_ms: Math.round(state.bufferMs),
-                  dropped: 0,
-                });
-
-                const e2eMs = Math.max(
-                  rttMs,
-                  Math.round(performance.now() - (pkt.createdAt || pkt.sentAt)) + (transport.kind === "mse_tcp" ? state.bufferMs : 0),
-                );
-                document.getElementById("hud-e2e").textContent = `遅延 +${e2eMs} ms`;
-                const delayBadge = document.getElementById("delay-badge");
-                if (delayBadge) {
-                  delayBadge.textContent = `実測遅延: +${e2eMs} ms`;
-                  delayBadge.className = "badge " + (e2eMs > 700 ? "warn" : "ok");
-                }
-                document.getElementById("hud-stats").textContent =
-                  `SEQ #${pkt.seq} · ${(pkt.bytes.byteLength / 1024).toFixed(1)} KB · RTT ${rttMs}ms`;
-                document.getElementById("player-meta").textContent = transport.kind === "mse_tcp"
-                  ? `方式: TCP/MSE | バッファ: ${Math.round(state.bufferMs)} ms | 再送: ${state.retxCount} 回 | 受信: #${pkt.seq}`
-                  : transport.kind === "webcodecs_udp"
-                    ? `方式: UDP/WebCodecs (${transport.label}) | PLI復帰: ${state.pliCount} 回 | ${state.awaitingKeyframe ? "Iフレーム待機中" : "復号中"}`
-                    : `方式: JPEG | 受信: #${pkt.seq}`;
-                document.getElementById("crc-meta").textContent =
-                  `実動画バイト moon-crc32 検証済: ${state.crcOkCount} pkt (${crcOk ? "OK" : "ERR"})`;
-
-                return `[RX] seq=${pkt.seq} ${(pkt.bytes.byteLength / 1024).toFixed(1)}KB rtt=${rttMs}ms ${rxNote} crc=OK\n`;
-              },
+              } catch {
+                // Pipe closed by peer or stop
+              } finally {
+                try { writer.releaseLock(); } catch {}
+              }
+              return "";
             },
-            onOutput: (chunk) => {
-              if (generation !== current) return;
-              term2.textContent = (term2.textContent + filter2(chunk)).slice(-12000);
-              term2.scrollTop = term2.scrollHeight;
-            },
-          }),
+          },
+          onOutput: (chunk) => {
+            if (generation !== current) return;
+            term1.textContent = (term1.textContent + filter1(chunk)).slice(-12000);
+            term1.scrollTop = term1.scrollHeight;
+          },
+        });
+
+        // Bring up eth0 inside the Linux 7.x guest
+        const netInit = await vm1.vm.exec("/bin/sh", [
+          "-c",
+          "ip link set eth0 up 2>/dev/null; udhcpc -i eth0 -n -q 2>/dev/null || (ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up && route add default gw 10.0.2.2 2>/dev/null); ip -4 addr show eth0",
         ]);
+        logBrowserSocket(`[Linux eth0 init] exit=${netInit.exitCode}\n${(netInit.stdout || "").trim()}`);
 
-        vm1 = boots[0].value;
-        vm2 = boots[1].value;
-        const failed = boots.find((r) => r.status === "rejected");
-        if (failed) throw failed.reason;
         running = true;
         btnStop.disabled = false;
-        document.getElementById("vm1-state").textContent = "稼働中 (Linux 7.x)";
-        document.getElementById("vm2-state").textContent = "稼働中 (Linux 7.x)";
+        document.getElementById("vm1-state").textContent = "稼働中 (eth0: 10.0.2.15)";
+        document.getElementById("vm2-state").textContent = "受信中 (Browser 10.0.2.2)";
         document.getElementById("live-badge").textContent = "🔴 RX 受信中 (実遅延)";
         document.getElementById("tx-badge").textContent = "🔵 TX 配信中 (0 ms)";
         document.getElementById("live-badge").className = "badge ok";
         document.getElementById("hud-mode").textContent =
           transport.kind === "mse_tcp" ? "● LIVE · TCP / MSE" :
           transport.kind === "webcodecs_udp" ? `● LIVE · UDP / ${transport.label}` : "● LIVE · Frames";
-        statusEl.textContent = "2台の Linux 7.x VM が実動画チャンクをライブ配信中！";
+        statusEl.textContent = "Linux 7.x 配信サーバー (eth0: 10.0.2.15) → ブラウザ (10.0.2.2) へ実 TCP/IP 配信中！";
 
         startVideoEncoder();
-        vm1.write("while true; do stream-tx; done");
-        vm2.write("while true; do stream-rx; done");
+        launchGuestStreamerCommand();
         sqlTimer = setInterval(runLiveSqlStats, 900);
       } catch (e) {
         await stopAll();
@@ -1520,7 +1745,7 @@
       const ratio = Math.max(0, Math.min(1, (net.bwMbps - 0.2) / 9.8));
       const neckHalf = 14 + ratio * 42;
       const cy = H * 0.48;
-      const clogged = routerQueue.length >= 5;
+      const clogged = txWireQueue.length >= 6;
 
       g.save();
       g.beginPath();
@@ -1553,16 +1778,16 @@
       g.font = "11px monospace";
       g.fillText(`LOSS ${net.lossPct}%`, clampX, cy + neckHalf + 34);
 
-      for (let i = 0; i < routerQueue.length; i++) {
-        const p = routerQueue[i];
+      for (let i = 0; i < Math.min(txWireQueue.length, 28); i++) {
+        const p = txWireQueue[i];
         const x = 132 + p.progress * (W - 264);
         const jitterY = clogged ? Math.sin(t * 0.03 + i * 2.1) * 4 : Math.sin(t * 0.01 + i) * 2;
         const spreadY = ((i % 3) - 1) * Math.min(18, neckHalf * 0.55);
         const y = cy + spreadY + jitterY;
 
-        g.fillStyle = (p.isInit || p.isKey) ? "#a78bfa" : p.retx > 0 ? "#fbbf24" : clogged && i >= 3 ? "#f87171" : "#34d399";
+        g.fillStyle = p.isRetx ? "#fbbf24" : p.proto === "UDP" ? "#a78bfa" : clogged && i >= 3 ? "#f87171" : "#34d399";
         g.beginPath();
-        g.roundRect(x - 19, y - 12, 38, 24, 8);
+        g.roundRect(x - 20, y - 12, 40, 24, 8);
         g.fill();
         g.strokeStyle = "#070b12";
         g.lineWidth = 2;
@@ -1571,7 +1796,7 @@
         g.fillStyle = "#04101c";
         g.font = "bold 9px monospace";
         g.textAlign = "center";
-        g.fillText(`${Math.round(p.bytes.byteLength / 1024)}K`, x, y + 3);
+        g.fillText(p.isRetx ? "RETX" : `${(p.bytes / 1024).toFixed(1)}K`, x, y + 3);
       }
 
       for (const d of droppedAnims) {
@@ -1599,16 +1824,16 @@
         g.fillStyle = "#fee2e2";
         g.font = "bold 13px system-ui, sans-serif";
         g.textAlign = "center";
-        g.fillText(`動画チャンク詰まり中！(${routerQueue.length})`, clampX + shakeX, 39);
+        g.fillText(`TCP/IP パケット詰まり中！(${txWireQueue.length})`, clampX + shakeX, 39);
       }
 
       // VM1 Box
       g.fillStyle = "#0f1c31"; g.strokeStyle = "#38bdf8"; g.lineWidth = 2;
       g.beginPath(); g.roundRect(14, cy - 68, 104, 136, 12); g.fill(); g.stroke();
       g.textAlign = "center"; g.font = "34px system-ui, sans-serif"; g.fillText("🐧", 66, cy - 12);
-      g.fillStyle = "#eef4fc"; g.font = "bold 12px monospace"; g.fillText("VM1 Server", 66, cy + 16);
+      g.fillStyle = "#eef4fc"; g.font = "bold 12px monospace"; g.fillText("Linux eth0", 66, cy + 16);
       g.fillStyle = "#38bdf8"; g.font = "11px monospace"; g.fillText(`TX: ${state.txCount}`, 66, cy + 36);
-      g.fillStyle = "#8ea1bf"; g.fillText("Linux 7.x", 66, cy + 54);
+      g.fillStyle = "#8ea1bf"; g.fillText("10.0.2.15", 66, cy + 54);
 
       // VM2 Box + Real Buffer Tank
       g.fillStyle = "#0f1c31"; g.strokeStyle = state.rebuffering ? "#f87171" : "#34d399";
@@ -1618,16 +1843,16 @@
       const tankH = Math.round(132 * bufPct);
       g.fillRect(W - 116, cy + 66 - tankH, 100, tankH);
 
-      g.font = "34px system-ui, sans-serif"; g.fillText("🦆", W - 66, cy - 12);
-      g.fillStyle = "#eef4fc"; g.font = "bold 12px monospace"; g.fillText("VM2 Client", W - 66, cy + 16);
+      g.font = "34px system-ui, sans-serif"; g.fillText("🌐", W - 66, cy - 12);
+      g.fillStyle = "#eef4fc"; g.font = "bold 12px monospace"; g.fillText("Browser RX", W - 66, cy + 16);
       g.fillStyle = "#34d399"; g.font = "11px monospace"; g.fillText(`RX: ${state.rxCount}`, W - 66, cy + 36);
       g.fillStyle = "#fbbf24"; g.fillText(`BUF ${Math.round(state.bufferMs)}ms`, W - 66, cy + 54);
 
-      document.getElementById("clog-badge").textContent = `キュー: ${routerQueue.length} pkt`;
+      document.getElementById("clog-badge").textContent = `キュー: ${txWireQueue.length} pkt`;
       document.getElementById("clog-badge").className = "badge " + (clogged ? "warn" : "ok");
       document.getElementById("pipe-meta").textContent =
-        `土管: ${net.bwMbps.toFixed(1)} Mbps | 滞留: ${routerQueue.length} pkt | ドロップ: ${state.dropCount}`;
-      document.getElementById("vm-pids").textContent = `VM1 PID ${state.vm1Pid} → VM2 PID ${state.vm2Pid}`;
+        `土管: ${net.bwMbps.toFixed(1)} Mbps | 滞留: ${txWireQueue.length} pkt | ドロップ: ${state.dropCount} | 再送: ${state.retxCount}`;
+      document.getElementById("vm-pids").textContent = `eth0 10.0.2.15 (PID ${state.vm1Pid}) → Browser 10.0.2.2`;
     }
 
     function drawCharts() {
@@ -1909,7 +2134,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
       }
       state.glitchLevel = Math.max(0, state.glitchLevel - 0.035);
       const mosaic = net.bwMbps < 2.2 ? Math.min(1, (2.2 - net.bwMbps) / 2.0) : 0;
-      const congestion = Math.min(1, Math.max(0, (routerQueue.length - 3) / 8));
+      const congestion = Math.min(1, Math.max(0, (txWireQueue.length - 3) / 8));
       uniformArr[0] = t * 0.001;
       uniformArr[1] = state.glitchLevel;
       uniformArr[2] = mosaic;

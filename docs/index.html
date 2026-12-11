@@ -182,13 +182,13 @@
       <article class="card" data-cats="sql tool">
         <div class="card-top">
           <span class="card-icon">📡</span>
-          <div class="card-tags"><span class="tag linux">2 VM</span><span class="tag wasm">MSE / WebGPU</span><span class="tag sql">SQL 統計</span></div>
+          <div class="card-tags"><span class="tag linux">eth0 TCP/IP</span><span class="tag wasm">MSE / WebCodecs</span><span class="tag sql">SQL 統計</span></div>
         </div>
-        <h2>配信シミュレーター — 2 台の Linux とパケット統計</h2>
-        <p>内蔵スタジオや手元の映像をブラウザでエンコード。模擬回線の帯域・遅延・ロスを変え、TCP/MSE（再送）と UDP/WebCodecs（PLI 復帰）の挙動を切り替えて比較できます。対応環境では WebGPU によるゼロコピー表示も使えます。</p>
-        <div class="card-snippet">送信 VM → 模擬回線 → 受信 VM</div>
+        <h2>Linux 配信サーバー → ブラウザ 実 TCP/IP ライブ配信</h2>
+        <p>ブラウザ内の Linux 7.x が <code>eth0</code> から <code>nc</code> で送出した本物の IPv4/TCP・UDP パケットを、帯域・遅延・パケロスの土管経由でブラウザ自身が受信。TCP/MSE（再送）と UDP/WebCodecs（PLI 復帰）を切り替えて比較でき、対応環境では WebGPU によるゼロコピー表示も使えます。</p>
+        <div class="card-snippet">Linux eth0 (10.0.2.15) → [帯域/遅延/ロス土管] → Browser (10.0.2.2) → duckdb.mbt</div>
         <div class="card-footer">
-          <span class="card-meta">Linux 7.x × 2</span>
+          <span class="card-meta">Linux 7.x × 1 + Browser</span>
           <a class="btn primary" href="./stream-sim.html">配信デモを開く →</a>
         </div>
       </article>
