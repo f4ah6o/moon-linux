@@ -185,7 +185,7 @@
           <div class="card-tags"><span class="tag linux">2 VM</span><span class="tag wasm">MSE / WebGPU</span><span class="tag sql">SQL 統計</span></div>
         </div>
         <h2>配信シミュレーター — 2 台の Linux とパケット統計</h2>
-        <p>内蔵スタジオや手元の映像をブラウザでエンコード。模擬回線の帯域・遅延・ロスを変え、動画の再生状態とチャンクの SQL 集計を比較できます。対応環境では WebGPU の映像効果も試せます。</p>
+        <p>内蔵スタジオや手元の映像をブラウザでエンコード。模擬回線の帯域・遅延・ロスを変え、TCP/MSE（再送）と UDP/WebCodecs（PLI 復帰）の挙動を切り替えて比較できます。対応環境では WebGPU によるゼロコピー表示も使えます。</p>
         <div class="card-snippet">送信 VM → 模擬回線 → 受信 VM</div>
         <div class="card-footer">
           <span class="card-meta">Linux 7.x × 2</span>

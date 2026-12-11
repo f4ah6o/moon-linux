@@ -70,31 +70,32 @@ async function check() {
     await page.click('#btn-run-sql');
     await page.waitForFunction(() => document.querySelector('#sql-table th')?.textContent === 'packet_count'
       && Number(document.querySelector('#sql-table td')?.textContent) > 0);
-    // MediaRecorder chunks are not individually decodable. Losing one must
-    // switch to independent frames rather than leaving a frozen player.
+    // In TCP/MSE mode, packet loss triggers TCP retransmission (no JPEG fallback).
     await page.click('[data-tab="tab-live"]');
     await page.locator('#sl-loss').fill('40');
-    await page.waitForFunction(() => document.querySelector('#b-codec').textContent.includes('JPEG'), null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelector('#b-codec').textContent.includes('TCP/MSE')
+      && document.querySelector('#player-meta').textContent.includes('再送:'), null, { timeout: 30000 });
     await page.click('[data-tab="tab-stats"]');
-    await page.fill('#sql-editor', "SELECT COUNT(*) AS frames FROM packets WHERE mode = 'mjpeg' AND dropped = 0");
+    await page.fill('#sql-editor', "SELECT COUNT(*) AS drops FROM packets WHERE mode = 'mse_tcp' AND dropped = 1");
     await page.click('#btn-run-sql');
-    await page.waitForFunction(() => Number(document.querySelector('#sql-table td')?.textContent) > 0);
-    await page.click('#btn-stop-2vm');
-    await page.waitForFunction(() => !document.querySelector('#btn-boot-2vm').disabled);
-    // Exercise the independently decodable fallback even on Chrome with MSE.
-    await page.addInitScript(() => { window.MediaRecorder = undefined; });
-    await page.reload();
-    await page.click('#btn-boot-2vm');
+    await page.waitForFunction(() => Number(document.querySelector('#sql-table td')?.textContent) > 0, null, { timeout: 30000 });
+
+    // Switch live to UDP / WebCodecs mode (WebRTC-style GOP + PLI recovery).
+    await page.click('[data-tab="tab-live"]');
+    await page.locator('#sl-loss').fill('0');
+    await page.click('#btn-proto-udp');
     await page.waitForFunction(() => {
       const c = document.querySelector('#cv-fallback');
-      // With WebGPU FX enabled the fallback canvas is copied into #cv-webgpu
-      // and hidden, so accept either visible output surface. The 2D canvas
-      // keeps its pixels even while hidden.
       const shown = c.checkVisibility() || document.querySelector('#cv-webgpu').checkVisibility();
-      return Number(document.querySelector('#kpi-rx').textContent) > 1 && shown
+      return document.querySelector('#b-codec').textContent.includes('UDP/WebCodecs')
+        && shown
         && c.getContext('2d').getImageData(0, 0, 16, 16).data.some((v, i) => i % 4 !== 3 && v > 0);
     }, null, { timeout: 45000 });
-    console.log('JPEG fallback received and displayed frames');
+    await page.click('[data-tab="tab-stats"]');
+    await page.fill('#sql-editor', "SELECT COUNT(*) AS frames FROM packets WHERE mode = 'webcodecs_udp' AND dropped = 0");
+    await page.click('#btn-run-sql');
+    await page.waitForFunction(() => Number(document.querySelector('#sql-table td')?.textContent) > 0, null, { timeout: 30000 });
+    console.log('UDP/WebCodecs received and decoded frames');
     await page.click('#btn-stop-2vm');
     await page.waitForFunction(() => !document.querySelector('#btn-boot-2vm').disabled);
     assert.deepEqual(errors, []);
