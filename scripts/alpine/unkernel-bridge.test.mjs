@@ -2,12 +2,12 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { bootRealLinux, isLinuxBooted, writeDropFile, writeLinux } from "../../docs/unkernel-bridge.mjs";
+import { bootRealLinux, createLinuxVm, isLinuxBooted, writeDropFile, writeLinux } from "../../docs/unkernel-bridge.mjs";
 import { loadMoonHandlers } from "../../docs/demos-common.mjs";
 import { runExplorerPreset } from "../../docs/explorer-preset.mjs";
 import { binTop, processes } from "../../docs/explorer-queries.mjs";
 
-test("real guest reads initial and live drop files and propagates moon-sql exit status", async (t) => {
+function useNodeAdapter(t) {
   // Only swap the platform adapter: the kernel, 9P filesystem, vsock command
   // protocol and MoonBit engine all run, without a browser or guest network.
   const web = new URL("../../docs/vendor/unkernel/dist/web.mjs", import.meta.url).href;
@@ -17,6 +17,25 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
       : next(specifier, context);
   } });
   t.after(() => hooks.deregister());
+}
+
+test("two independent VMs isolate extra commands and stop independently", async (t) => {
+  useNodeAdapter(t);
+  const boot = async (name) => {
+    const guest = await createLinuxVm({ name, extraCommands: { "vm-name": () => name } });
+    t.after(() => guest.stop());
+    return guest;
+  };
+  const [server, client] = await Promise.all([boot("server"), boot("client")]);
+  assert.equal(isLinuxBooted(), false);
+  assert.equal((await server.vm.exec("vm-name")).stdout, "server");
+  await server.stop();
+  assert.equal(server.write("echo stopped"), false);
+  assert.equal((await client.vm.exec("vm-name")).stdout, "client");
+});
+
+test("real guest reads initial and live drop files and propagates moon-sql exit status", async (t) => {
+  useNodeAdapter(t);
   const results = [];
   const interactive = Promise.withResolvers();
   const dropRead = Promise.withResolvers();
