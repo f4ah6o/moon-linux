@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { bootRealLinux, isLinuxBooted, writeDropFile } from "../../docs/unkernel-bridge.mjs";
+import { bootRealLinux, isLinuxBooted, writeDropFile, writeLinux } from "../../docs/unkernel-bridge.mjs";
 import { loadMoonHandlers } from "../../docs/demos-common.mjs";
 
 test("real guest reads initial and live drop files and propagates moon-sql exit status", async (t) => {
@@ -16,9 +16,16 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
   } });
   t.after(() => hooks.deregister());
   const results = [];
+  const interactive = Promise.withResolvers();
+  const dropRead = Promise.withResolvers();
+  let terminal = "";
   const boot = bootRealLinux({ memoryMiB: 128, moonHandlers: await loadMoonHandlers(),
     enableDropMount: true, initialDropFiles: { "sales.csv": "qty\n12\n" },
-    onSqlResult: (r) => results.push(r),
+    onOutput: (s) => {
+      terminal += s;
+      if (/qty\r?\n12\r?\n7\r?\n/.test(terminal)) dropRead.resolve();
+    },
+    onSqlResult: (r) => { results.push(r); interactive.resolve(r); },
   });
   await assert.rejects(bootRealLinux({}), /already in progress/);
   assert.equal(writeDropFile("early.txt", "x"), false);
@@ -30,14 +37,24 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
     assert.equal(writeDropFile("late.txt", "x"), false);
   });
   assert.ok(isLinuxBooted());
+  // The preset buttons write to the interactive console, not vm.exec's shell.
+  assert.ok(writeLinux('ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"'));
+  const timer = setTimeout(() => interactive.reject(new Error(terminal.slice(-2000))), 10000);
+  const preset = await interactive.promise.finally(() => clearTimeout(timer));
+  assert.equal(preset.result.ok, true);
+  assert.ok(preset.inputRows >= 10);
+  assert.equal(preset.result.rows.length, 10);
   assert.ok(writeDropFile("more.csv", "7\n"));
+  assert.ok(writeLinux("cat /mnt/drop/sales.csv /mnt/drop/more.csv"));
+  const readTimer = setTimeout(() => dropRead.reject(new Error(terminal.slice(-2000))), 10000);
+  await dropRead.promise.finally(() => clearTimeout(readTimer));
   const query = await vm.exec("/bin/sh", ["-c",
     `cat /mnt/drop/sales.csv /mnt/drop/more.csv | moon-sql --csv --header --json 'SELECT SUM(qty) AS total FROM stdin'`]);
   assert.equal(query.exitCode, 0, query.stderr);
   const json = JSON.parse(query.stdout);
   assert.equal(String(json.rows[0][0]), "19");
-  assert.equal(results[0].inputRows, 2);
-  assert.deepEqual(results[0].result, json);
+  assert.equal(results.at(-1).inputRows, 2);
+  assert.deepEqual(results.at(-1).result, json);
   const bad = await vm.exec("/bin/sh", ["-c", `moon-sql 'SELECT * FROM missing' </dev/null`]);
   assert.notEqual(bad.exitCode, 0);
   assert.ok(bad.stderr.trim());

@@ -142,17 +142,27 @@
     const statusEl = document.getElementById("status");
     const sqlMeta = document.getElementById("sql-meta");
     const sqlTable = document.getElementById("sql-table");
+    const setPresetEnabled = (enabled) => {
+      for (const btn of presetGrid.querySelectorAll("button")) btn.disabled = !enabled;
+    };
 
     PRESETS.forEach((p) => {
       const btn = document.createElement("button");
       btn.className = "preset-btn";
+      btn.disabled = true;
       btn.innerHTML = `<strong>${p.title}</strong><small>${p.desc}</small>`;
       btn.addEventListener("click", () => {
         document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         activeLabel.textContent = p.title;
         cmdBanner.textContent = "$ " + p.cmd;
-        if (!writeLinux(p.cmd)) {
+        if (writeLinux(p.cmd)) {
+          sqlMeta.textContent = "実行中…";
+          sqlTable.textContent = "ゲストから SQL の結果を待っています。";
+        } else {
+          sqlMeta.textContent = "未起動";
+          sqlTable.textContent = "Linux を起動し直してください。";
+          setPresetEnabled(false);
           term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
         }
       });
@@ -160,6 +170,12 @@
     });
 
     bindBoot("btn-boot", async () => {
+      setPresetEnabled(false);
+      sqlMeta.textContent = "起動中…";
+      sqlTable.textContent = "シェルを準備しています。";
+      activeLabel.textContent = "プリセット未選択";
+      cmdBanner.textContent = "プリセットのコマンドがここに表示されます。";
+      presetGrid.querySelector(".active")?.classList.remove("active");
       term.textContent = "";
       const filterOutput = createTerminalLogFilter();
       try {
@@ -175,8 +191,13 @@
             term.scrollTop = term.scrollHeight;
           },
         });
+        sqlMeta.textContent = "実行可能";
+        sqlTable.textContent = "上のプリセットを選んでください。";
+        setPresetEnabled(true);
       } catch (e) {
         statusEl.textContent = "起動エラー";
+        sqlMeta.textContent = "起動失敗";
+        sqlTable.textContent = e.message;
         term.textContent += `\n[ERROR] ${e.message}\n`;
       }
     });

@@ -232,6 +232,26 @@ export async function bootRealLinux({
     const t0 = performance.now();
     onStatus("Booting real Linux 7.x kernel in WebAssembly...");
     const vm = await sdk.createKernel(opts);
+    const outDecoder = new TextDecoder();
+    if (typeof vm.onOutput === "function") {
+      vm.onOutput((bytes) => {
+        onOutput(outDecoder.decode(bytes, { stream: true }));
+      });
+    }
+
+    // createKernel starts command registration and 9P mounts asynchronously.
+    // Unlike serial write(), exec() waits for both SDK gates. Don't publish
+    // the console until the guest can resolve every registered command.
+    try {
+      const ready = await vm.exec("/bin/sh", ["-c",
+        'for name do command -v "$name" >/dev/null || exit 1; done',
+        "check-commands", ...Object.keys(commands)]);
+      if (ready.exitCode !== 0) throw new Error(ready.stderr || "Guest commands unavailable");
+    } catch (err) {
+      vm.stop();
+      await vm.exited;
+      throw err;
+    }
     activeVm = vm;
     activeDropFs = dropFs;
     void vm.exited.then(() => {
@@ -240,13 +260,6 @@ export async function bootRealLinux({
         activeDropFs = null;
       }
     });
-
-    const outDecoder = new TextDecoder();
-    if (typeof vm.onOutput === "function") {
-      vm.onOutput((bytes) => {
-        onOutput(outDecoder.decode(bytes, { stream: true }));
-      });
-    }
 
     const bootMs = (performance.now() - t0).toFixed(0);
     onStatus(`Linux 7.x running (${bootMs} ms)`);
