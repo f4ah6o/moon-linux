@@ -41,8 +41,10 @@ moon run cmd/main
 
 Browse the [GitHub Pages demo catalog](https://f4ah6o.github.io/moon-linux/).
 The [two-VM streaming simulator](https://f4ah6o.github.io/moon-linux/stream-sim.html)
-boots separate sender and receiver guests. Its link and video are simulated
-in the browser; the live SQL statistics are not a network speed test.
+boots separate sender and receiver guests. On supported browsers it encodes
+the studio canvas, a selected local video, or an opt-in camera feed with
+MediaRecorder and plays received chunks via Media Source Extensions. The link
+is simulated locally; the live SQL statistics are not a network speed test.
 For the original guest shell, open the [Linux console](https://f4ah6o.github.io/moon-linux/console.html)
 in a browser with WebAssembly JSPI. Boot the base shell or Alpine and run:
 
