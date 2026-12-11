@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Test browser terminal log formatting
+        run: node --test scripts/alpine/terminal-log.test.mjs
       - name: Install MoonBit
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
       - name: Build JS demo bundle

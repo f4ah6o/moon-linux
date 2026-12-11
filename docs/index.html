@@ -190,6 +190,7 @@
       demo_run_wasm_pod,
     } from "./demo.mjs";
     import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
 
     const hasJspi = typeof WebAssembly !== "undefined" && typeof WebAssembly.Suspending === "function";
     const setBadge = (id, text, ok) => {
@@ -222,6 +223,7 @@
     const start = async (distroName) => {
       term.textContent = "";
       traceList.innerHTML = "";
+      const filterOutput = createTerminalLogFilter();
       try {
         await bootRealLinux({
           distroName,
@@ -237,7 +239,7 @@
           onStatus: (s) => { statusEl.textContent = s; },
           onTrace: addTrace,
           onOutput: (chunk) => {
-            term.textContent += chunk;
+            term.textContent += filterOutput(chunk);
             term.scrollTop = term.scrollHeight;
           },
         });
