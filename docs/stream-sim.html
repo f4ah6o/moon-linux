@@ -820,7 +820,10 @@
 
     function enqueueEncodedChunk(bytes, opts = {}) {
       if (!running) return;
-      if (transport.kind !== "mse_tcp" && encoderOutbox.length >= 24) return;
+      if (transport.kind !== "mse_tcp" && encoderOutbox.length >= 24) {
+        if (transport.kind === "webcodecs_udp") state.pliRequested = true;
+        return;
+      }
       if (encoderOutbox.length >= 48) return;
       const seq = ++state.txCount;
       if (opts.decoderConfig) {
@@ -984,11 +987,14 @@
         if (liveVideoEl.paused) liveVideoEl.play().catch(() => {});
         state.bufferMs = measureRealPlayerBufferMs();
       } else if (transport.kind === "webcodecs_udp") {
-        const gap = state.lastRxSeq > 0 && seq > state.lastRxSeq + 1;
+        const needInitialKey = state.lastRxSeq === 0 && !isKey;
+        const gap = state.lastRxSeq > 0 && seq !== state.lastRxSeq + 1;
         state.lastRxSeq = seq;
-        if (gap && !isKey) {
-          state.awaitingKeyframe = true;
-          state.pliCount++;
+        if ((needInitialKey || gap) && !isKey) {
+          if (!state.awaitingKeyframe) {
+            state.awaitingKeyframe = true;
+            state.pliCount++;
+          }
           setTimeout(() => { if (running) state.pliRequested = true; }, Math.max(20, net.rttMs));
         }
         const cfg = keyFrameConfigs.get(seq);
@@ -1006,6 +1012,7 @@
             if (isKey) state.awaitingKeyframe = false;
           } catch {
             state.awaitingKeyframe = true;
+            state.pliCount++;
             state.pliRequested = true;
           }
         }
@@ -1098,7 +1105,7 @@
         const flags = udpRxBuf[12];
         const tsUs = dv.getUint32(13) * 1000;
         const len = dv.getUint16(17);
-        if (fragTotal === 0 || fragIdx >= fragTotal) {
+        if (fragTotal === 0 || fragIdx >= fragTotal || len > 4096) {
           udpRxBuf = udpRxBuf.subarray(4);
           continue;
         }
@@ -1115,12 +1122,14 @@
           entry.frags[fragIdx] = payload;
           entry.got++;
         }
-        // Drop incomplete older frames when newer seq arrives
-        for (const oldSeq of udpReassembly.keys()) {
-          if (oldSeq < seq - 2) {
+        // Any older incomplete frame means a UDP fragment was lost on the wire -> freeze & PLI
+        for (const oldSeq of [...udpReassembly.keys()]) {
+          if (oldSeq < seq) {
             udpReassembly.delete(oldSeq);
-            state.awaitingKeyframe = true;
-            state.pliCount++;
+            if (!state.awaitingKeyframe) {
+              state.awaitingKeyframe = true;
+              state.pliCount++;
+            }
             state.pliRequested = true;
           }
         }
@@ -1134,6 +1143,7 @@
           onBrowserReceivedMediaFrame(seq, entry.flags, entry.tsUs, full);
         }
       }
+      if (udpRxBuf.byteLength > 65536) udpRxBuf = new Uint8Array(0);
     }
 
     function createBrowserNetBackend() {
