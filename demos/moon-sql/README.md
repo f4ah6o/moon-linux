@@ -7,6 +7,7 @@ Node.js 24 以降（JSPI 対応）、npm、MoonBit を用意し、moon-linux の
 ```sh
 (cd .. && gh git clone f4ah6o/duckdb.mbt duckdb-pages)
 git -C ../duckdb-pages checkout --detach 0067af599ab7464c83cad5164e655a857192ca89
+moon update
 moon test --target js
 moon build --target js --release
 cp _build/js/release/build/demo/demo.js docs/demo.mjs

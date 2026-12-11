@@ -36,6 +36,7 @@ jobs:
       - name: Build JS demo bundle and moon-sql (JS + Wasm)
         working-directory: moon-linux
         run: |
+          moon update
           moon test --target js
           moon build --target js --release
           cp _build/js/release/build/demo/demo.js docs/demo.mjs
