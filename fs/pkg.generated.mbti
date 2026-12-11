@@ -6,6 +6,24 @@ import {
 }
 
 // Values
+pub const KWBLK_ERR_EIO : Int32 = -5
+
+pub const KWBLK_ERR_ENODEV : Int32 = -19
+
+pub const KWBLK_ERR_EOPNOTSUPP : Int32 = -95
+
+pub const KWBLK_OP_DISCARD : Int32 = 3
+
+pub const KWBLK_OP_FLUSH : Int32 = 2
+
+pub const KWBLK_OP_READ : Int32 = 0
+
+pub const KWBLK_OP_WRITE : Int32 = 1
+
+pub const KWBLK_OP_WRITE_ZEROES : Int32 = 4
+
+pub const KWBLK_SECTOR_SIZE : Int32 = 512
+
 pub fn confine_host_path(String, String) -> String raise FsError
 
 pub fn normalize_path(String) -> String
@@ -44,6 +62,51 @@ pub struct HostDir {
 pub fn HostDir::new(String, read_only~ : Bool) -> Self
 pub fn HostDir::resolve(Self, String) -> String raise FsError
 pub impl Vfs for HostDir
+
+#derive(Eq, @debug.Debug)
+pub(all) struct KwBlkInfo {
+  size_bytes : Int64
+  flags : Int32
+  block_size : Int32
+}
+
+pub(all) struct KwBlkPersistHooks {
+  on_write : (Int64, FixedArray[Byte], Int32, Int32) -> Int32
+  on_zero : (Int64, Int32) -> Int32
+  on_flush : () -> Int32
+}
+pub fn KwBlkPersistHooks::noop() -> Self
+
+pub struct KwBlkRegistry {
+  disks : Array[KwDisk]
+}
+pub fn KwBlkRegistry::attach(Self, String, Bytes, read_only? : Bool, hooks? : KwBlkPersistHooks) -> Int32
+pub fn KwBlkRegistry::count(Self) -> Int32
+pub fn KwBlkRegistry::disk(Self, Int32) -> KwDisk?
+pub fn KwBlkRegistry::info(Self, Int32) -> KwBlkInfo?
+pub fn KwBlkRegistry::new() -> Self
+pub fn KwBlkRegistry::submit(Self, Int32, Int32, Int64, Int32, Array[KwBlkSegment], FixedArray[Byte]) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct KwBlkSegment {
+  addr : Int32
+  len : Int32
+}
+
+pub struct KwDisk {
+  label : String
+  data : FixedArray[Byte]
+  read_only : Bool
+  hooks : KwBlkPersistHooks
+  mut writes : Int32
+  mut flushes : Int32
+}
+pub fn KwDisk::flush_count(Self) -> Int32
+pub fn KwDisk::new(String, Bytes, read_only? : Bool, hooks? : KwBlkPersistHooks) -> Self?
+pub fn KwDisk::sectors(Self) -> Int64
+pub fn KwDisk::size_bytes(Self) -> Int64
+pub fn KwDisk::snapshot(Self) -> Bytes
+pub fn KwDisk::write_count(Self) -> Int32
 
 type MemEntry
 
