@@ -33,6 +33,10 @@ moon test --target native
 moon run cmd/main
 ```
 
+## Benchmarks
+
+[Alpine シェル実測比較：moon-linux・unkernel・go-linux](docs/benchmarks/README.md)
+
 ## Browser demo
 
 [Open the GitHub Pages demo](https://f4ah6o.github.io/moon-linux/) in a browser
