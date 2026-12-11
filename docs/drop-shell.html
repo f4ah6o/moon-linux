@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ローカルファイル D&amp;D データ分析シェル — moon-linux × duckdb.mbt</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    .drop-zone {
+      border: 2px dashed #2b4163;
+      border-radius: 12px;
+      padding: 1.1rem;
+      text-align: center;
+      background: #0a101b;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      margin-bottom: 0.85rem;
+    }
+    .drop-zone.dragover {
+      border-color: var(--green);
+      background: #0a2019;
+    }
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      margin-bottom: 0.85rem;
+    }
+    .file-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      background: #0a101b;
+      border: 1px solid #1b283d;
+      border-radius: 8px;
+      padding: 0.45rem 0.7rem;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
+          <h1>📂 ローカルファイル D&amp;D データ分析シェル</h1>
+          <p class="sub">
+            ローカルの CSV / TSV / ログファイルをドラッグ＆ドロップ（またはファイル選択）すると、サーバー送信ゼロのまま Linux の <code>/mnt/drop/</code> に 9P マウントされます。<code>grep</code> / <code>awk</code> / <code>moon-crc32</code> で前処理し、<code>moon-sql</code> で集計できます。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot">1. Linux 7.x を起動（/mnt/drop マウント）</button>
+      <button class="btn ghost" id="btn-coi">COI 有効化</button>
+      <span class="status" id="status">未起動</span>
+    </div>
+
+    <div class="split">
+      <!-- Left: Drop Zone + Terminal + Touch Helper Keys -->
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 Linux 7.x シェル（<code>/mnt/drop</code> 起動時に 9P マウント）</span>
+          <span class="badge ok">Zero Upload</span>
+        </div>
+        <div class="pane-body">
+          <div class="drop-zone" id="drop-zone" role="button" tabindex="0">
+            <strong>ここに CSV / TSV / ログファイルをドロップ、またはタップして選択</strong>
+            <div style="font-size:.78rem;color:var(--muted);margin-top:.25rem;">
+              ファイルはブラウザ内の <code>MemoryFs</code> 経由で即座に <code>/mnt/drop/</code> に現れます（ファイルのアップロードなし、合計 32 MiB・128 件まで）
+            </div>
+          </div>
+          <input type="file" id="file-input" multiple hidden />
+
+          <div class="quick-cmds">
+            <button class="cmd" data-cmd="ls -lh /mnt/drop">
+              ls -lh /mnt/drop
+              <small>マウント済みファイルを確認</small>
+            </button>
+            <button class="cmd" data-cmd='cat /mnt/drop/sales.csv | moon-sql --csv --header "SELECT region, COUNT(*) AS orders, SUM(amount) AS total FROM stdin GROUP BY region ORDER BY total DESC"'>
+              sales.csv 地域別集計
+              <small>CSV ヘッダ自動認識 + BIGINT 推論</small>
+            </button>
+            <button class="cmd" data-cmd='grep " 500 " /mnt/drop/access.log | moon-sql -c ts,method,path,status,ms "SELECT path, COUNT(*) AS errs, MAX(ms) AS worst_ms FROM stdin GROUP BY path ORDER BY errs DESC"'>
+              access.log の 500 エラー集計
+              <small>grep で絞ってから moon-sql にパイプ</small>
+            </button>
+          </div>
+
+          <pre class="term" id="term">「1. Linux 7.x を起動」を押すと、サンプルの sales.csv と access.log が /mnt/drop に自動マウントされます。</pre>
+
+          <div class="input-row">
+            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンド（例: head /mnt/drop/sales.csv）" />
+            <button class="btn blue" id="btn-send">実行</button>
+          </div>
+          <div class="helper-keys" id="helper-keys">
+            <button data-ins=" | ">|</button>
+            <button data-ins="/mnt/drop/">/mnt/drop/</button>
+            <button data-ins='moon-sql --csv --header "SELECT * FROM stdin LIMIT 10"'>moon-sql CSV</button>
+            <button data-ins="moon-crc32">moon-crc32</button>
+            <button data-raw="\u0003">Ctrl+C</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Mounted Files + Live SQL Result Table -->
+      <div style="display:flex;flex-direction:column;gap:1rem;">
+        <section class="pane">
+          <div class="pane-head">
+            <span>📁 <code>/mnt/drop/</code> 共有するファイル</span>
+            <span class="badge blue" id="file-count">2 files</span>
+          </div>
+          <div class="pane-body">
+            <div class="file-list" id="file-list"></div>
+          </div>
+        </section>
+
+        <section class="pane">
+          <div class="pane-head">
+            <span>📊 ライブ SQL 結果</span>
+          </div>
+          <div class="pane-body">
+            <div class="sql-meta" id="sql-meta">クエリ待機中...</div>
+            <div class="sql-table-wrap" id="sql-table">
+              <div style="padding:1rem;color:var(--muted);font-size:.82rem;"><code>moon-sql</code> を実行すると結果テーブルが表示されます。</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { bootRealLinux, writeLinux, writeLinuxRaw, writeDropFile, isLinuxBooted } from "./unkernel-bridge.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import {
+      bindBoot, initCapabilityBadges,
+      bindCoiButton,
+      loadMoonHandlers,
+      renderSqlTable,
+      escapeHtml,
+    } from "./demos-common.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const SAMPLE_SALES = [
+      "order_id,region,category,amount",
+      "1001,Tokyo,Hardware,48000",
+      "1002,Osaka,Software,12500",
+      "1003,Tokyo,Software,19800",
+      "1004,Nagoya,Hardware,32000",
+      "1005,Tokyo,Hardware,64000",
+      "1006,Osaka,Hardware,28000",
+      "1007,Fukuoka,Software,9500",
+      "1008,Nagoya,Software,15200",
+      "1009,Tokyo,Cloud,41000",
+      "1010,Osaka,Cloud,22000",
+    ].join("\n") + "\n";
+
+    const SAMPLE_ACCESS = [
+      "2026-12-11T09:00:01Z GET /api/v1/items 200 18",
+      "2026-12-11T09:00:04Z POST /api/v1/checkout 500 842",
+      "2026-12-11T09:00:07Z GET /api/v1/items 200 22",
+      "2026-12-11T09:00:11Z POST /api/v1/checkout 500 915",
+      "2026-12-11T09:00:15Z GET /api/v1/search 500 610",
+      "2026-12-11T09:00:19Z GET /api/v1/search 200 45",
+      "2026-12-11T09:00:24Z POST /api/v1/checkout 500 780",
+    ].join("\n") + "\n";
+
+    const encoder = new TextEncoder();
+    const mountedFiles = new Map([
+      ["sales.csv", encoder.encode(SAMPLE_SALES)],
+      ["access.log", encoder.encode(SAMPLE_ACCESS)],
+    ]);
+
+    const term = document.getElementById("term");
+    const statusEl = document.getElementById("status");
+    const sqlMeta = document.getElementById("sql-meta");
+    const sqlTable = document.getElementById("sql-table");
+    const fileListEl = document.getElementById("file-list");
+    const fileCountEl = document.getElementById("file-count");
+    const cmdInput = document.getElementById("cmd-input");
+
+    const renderFiles = () => {
+      fileCountEl.textContent = `${mountedFiles.size} files`;
+      fileListEl.innerHTML = "";
+      for (const [name, bytes] of mountedFiles.entries()) {
+        const row = document.createElement("div");
+        row.className = "file-row";
+        const isCsv = name.toLowerCase().endsWith(".csv");
+        const isTsv = name.toLowerCase().endsWith(".tsv");
+        const quickSql = isCsv
+          ? `cat "/mnt/drop/${name}" | moon-sql --csv --header "SELECT * FROM stdin LIMIT 20"`
+          : isTsv
+            ? `cat "/mnt/drop/${name}" | moon-sql --tsv --header "SELECT * FROM stdin LIMIT 20"`
+            : `cat "/mnt/drop/${name}" | moon-sql --lines "SELECT COUNT(*) AS lines FROM stdin"`;
+        row.innerHTML = `
+          <span>/mnt/drop/${escapeHtml(name)} <small style="color:var(--muted);">(${bytes.byteLength.toLocaleString()} B)</small></span>
+          <button class="btn ghost" style="padding:.24rem .55rem;font-size:.72rem;">SQL プレビュー</button>
+        `;
+        row.querySelector("button").addEventListener("click", () => sendCmd(quickSql));
+        fileListEl.append(row);
+      }
+    };
+    renderFiles();
+
+    const addFiles = async (fileList) => {
+      for (const file of fileList) {
+        const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, "_");
+        if (!safeName || safeName === "." || safeName === ".." || mountedFiles.has(safeName)) {
+          throw new Error(`追加できない名前、または同名ファイルです: ${file.name}`);
+        }
+        const total = [...mountedFiles.values()].reduce((n, data) => n + data.byteLength, 0);
+        if (total + file.size > 32 * 1024 ** 2 || mountedFiles.size >= 128) {
+          throw new Error("ファイルは合計 32 MiB・128 件までです");
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (isLinuxBooted() && !writeDropFile(safeName, bytes)) {
+          throw new Error("ゲストにファイルを追加できませんでした");
+        }
+        mountedFiles.set(safeName, bytes);
+        renderFiles();
+      }
+      if (isLinuxBooted()) {
+        writeLinux("ls -lh /mnt/drop");
+      }
+    };
+
+    const dropZone = document.getElementById("drop-zone");
+    const fileInput = document.getElementById("file-input");
+    let imports = Promise.resolve();
+    const enqueue = (files) => {
+      const batch = Array.from(files);
+      imports = imports.then(() => addFiles(batch)).catch((e) => { statusEl.textContent = e.message; });
+    };
+    dropZone.addEventListener("click", () => fileInput.click());
+    dropZone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+    });
+    fileInput.addEventListener("change", () => { enqueue(fileInput.files); fileInput.value = ""; });
+    dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      if (e.dataTransfer?.files?.length) enqueue(e.dataTransfer.files);
+    });
+
+    const start = async () => {
+      term.textContent = "";
+      const filterOutput = createTerminalLogFilter();
+      try {
+        const moonHandlers = await loadMoonHandlers();
+        const initialDropFiles = Object.fromEntries(mountedFiles.entries());
+        const vm = await bootRealLinux({
+          distroName: "none",
+          memoryMiB: 128,
+          moonHandlers,
+          enableDropMount: true,
+          initialDropFiles,
+          onStatus: (s) => { statusEl.textContent = s; },
+          onSqlResult: (payload) => renderSqlTable(sqlTable, sqlMeta, payload),
+          onOutput: (chunk) => {
+            term.textContent += filterOutput(chunk);
+            term.scrollTop = term.scrollHeight;
+          },
+        });
+        if (vm) for (const [name, bytes] of mountedFiles) {
+          if (!Object.hasOwn(initialDropFiles, name) && !writeDropFile(name, bytes)) {
+            throw new Error("ゲストにファイルを追加できませんでした");
+          }
+        }
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+      }
+    };
+
+    const sendCmd = (cmd) => {
+      if (!cmd.trim()) return;
+      if (!writeLinux(cmd)) {
+        term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
+      }
+    };
+
+    bindBoot("btn-boot", start);
+    document.getElementById("btn-send").addEventListener("click", () => {
+      sendCmd(cmdInput.value);
+      cmdInput.value = "";
+    });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { sendCmd(cmdInput.value); cmdInput.value = ""; }
+    });
+    document.querySelectorAll("button.cmd").forEach((btn) => {
+      btn.addEventListener("click", () => sendCmd(btn.dataset.cmd));
+    });
+    document.querySelectorAll("#helper-keys button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.raw) {
+          writeLinuxRaw(JSON.parse(`"${btn.dataset.raw}"`));
+        } else if (btn.dataset.ins) {
+          cmdInput.value += btn.dataset.ins;
+          cmdInput.focus();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

@@ -5,5 +5,8 @@ target
 .mooncakes/
 .moonagent/
 /docs/demo.mjs
+/docs/moon-sql.mjs
+/docs/moon-sql.wasm
 /docs/vendor/
+/demos/moon-sql/moon.work
 /dist/

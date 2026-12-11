@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Core Linux Console — moon-linux</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
+          <h1>🐧 Core Linux 7.x &amp; Offload コンソール</h1>
+          <p class="sub">
+            ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-sql</code> を AF_VSOCK 経由で実行します。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot-base">1. Linux 7.x を起動（軽量・数秒）</button>
+      <button class="btn blue" id="btn-boot-alpine">Alpine Linux 3.24 を起動</button>
+      <button class="btn ghost" id="btn-coi">ブラウザ分離 (COI) を有効化</button>
+      <span class="status" id="status">未起動 — 上のボタンを押すと本物の Linux カーネルが起動します</span>
+    </div>
+
+    <div class="split">
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 本物の Linux 7.x コンソール（ttyS0）</span>
+          <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">guest: linux/aarch64</span>
+        </div>
+        <div class="pane-body">
+          <div class="quick-cmds">
+            <button class="cmd" data-cmd="uname -a && ls -l /dev/kwshm">
+              uname -a &amp;&amp; ls -l /dev/kwshm
+              <small>Linux 7.x と /dev/kwshm を確認</small>
+            </button>
+            <button class="cmd" data-cmd="echo -n 123456789 | moon-crc32">
+              echo -n 123456789 | moon-crc32
+              <small>ストリーミング CRC32 オフロード</small>
+            </button>
+            <button class="cmd" data-cmd="moon-wasm">
+              moon-wasm
+              <small>ホスト上で Wasm を実行</small>
+            </button>
+            <button class="cmd" data-cmd="time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | cksum' &amp;&amp; time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | moon-crc32'">
+              2 MiB のチェックサム計測
+              <small>cksum と moon-crc32 の時間を比較</small>
+            </button>
+            <button class="cmd" data-cmd='cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) AS users FROM stdin GROUP BY shell ORDER BY users DESC"'>
+              /etc/passwd | moon-sql
+              <small>duckdb.mbt/engine で SQL 集計</small>
+            </button>
+          </div>
+          <pre class="term" id="term">まだ Linux は起動していません。
+上の「1. Linux 7.x を起動」を押すと、ここに本物の Linux カーネルのブートログとシェルプロンプトが出ます。
+（※ WebAssembly JSPI 対応ブラウザが必要です）</pre>
+          <div class="input-row">
+            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, echo hi | moon-crc32）" />
+            <button class="btn blue" id="btn-send">実行</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head">
+          <span>🔍 リアルタイム実行トレーサー</span>
+          <div class="legend">
+            <span style="color:var(--green);">■ Linux</span>
+            <span style="color:var(--blue);">■ MoonBit</span>
+            <span style="color:var(--purple);">■ Wasm</span>
+          </div>
+        </div>
+        <div class="pane-body">
+          <div class="trace-list" id="trace-list" style="max-height:480px;">
+            <div class="trace-item">
+              <div class="trace-title">待機中</div>
+              <div class="trace-detail">Linux を起動してコマンドを実行すると、PID ごとのオフロード内訳がここにリアルタイム表示されます。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import { bindBoot, initCapabilityBadges, bindCoiButton, loadMoonHandlers, addTraceItem } from "./demos-common.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const term = document.getElementById("term");
+    const statusEl = document.getElementById("status");
+    const traceList = document.getElementById("trace-list");
+    const cmdInput = document.getElementById("cmd-input");
+
+    const start = async (distroName) => {
+      term.textContent = "";
+      traceList.innerHTML = "";
+      const filterOutput = createTerminalLogFilter();
+      try {
+        const moonHandlers = await loadMoonHandlers();
+        await bootRealLinux({
+          distroName,
+          memoryMiB: distroName === "alpine" ? 256 : 128,
+          moonHandlers,
+          onStatus: (s) => { statusEl.textContent = s; },
+          onTrace: (ev) => addTraceItem(traceList, ev),
+          onOutput: (chunk) => {
+            term.textContent += filterOutput(chunk);
+            term.scrollTop = term.scrollHeight;
+          },
+        });
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+        addTraceItem(traceList, { layer: "host", title: "Boot Error", detail: e.message });
+      }
+    };
+
+    const sendCmd = (cmd) => {
+      if (!cmd.trim()) return;
+      if (!writeLinux(cmd)) {
+        term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
+      }
+    };
+
+    bindBoot("btn-boot-base", () => start("none"));
+    bindBoot("btn-boot-alpine", () => start("alpine"));
+    document.getElementById("btn-send").addEventListener("click", () => { sendCmd(cmdInput.value); cmdInput.value = ""; });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { sendCmd(cmdInput.value); cmdInput.value = ""; }
+    });
+    document.querySelectorAll("button.cmd").forEach((btn) => {
+      btn.addEventListener("click", () => sendCmd(btn.dataset.cmd));
+    });
+  </script>
+</body>
+</html>

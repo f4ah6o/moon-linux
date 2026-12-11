@@ -1,11 +1,15 @@
 // Real `unkernel` (Linux 7.x in WebAssembly) bridge for `moon-linux`.
-// Uses the pinned same-origin SDK and registers real MoonBit
-// host commands (`moon-crc32`, `moon-rle`, `moon-wasm`) inside the Linux guest via AF_VSOCK.
+// Uses the pinned same-origin SDK and registers real MoonBit host commands
+// (`moon-crc32`, `moon-rle`, `moon-wasm`, `moon-sql`, `moon-sql-bench`)
+// inside the Linux guest via AF_VSOCK, plus optional `/mnt/drop` 9P MemoryFs.
+
+import { executeMoonSql, runSqlBenchmark, BENCH_WORKLOADS } from "./moon-sql-runtime.mjs";
 
 const vendor = new URL("./vendor/unkernel/", import.meta.url);
 
 let sdkPromise = null;
 let activeVm = null;
+let activeDropFs = null;
 let booting = false;
 
 async function readAllStream(readable) {
@@ -44,16 +48,20 @@ export async function bootRealLinux({
   distroName = "none",
   memoryMiB = 256,
   snapshotBytes = null,
-  moonHandlers,
+  moonHandlers = {},
+  enableDropMount = false,
+  initialDropFiles = null,
   onOutput = () => {},
   onStatus = () => {},
   onTrace = () => {},
+  onSqlResult = () => {},
 }) {
-  if (booting) return;
+  if (booting) throw new Error("Linux boot already in progress");
   booting = true;
   try {
     const oldVm = activeVm;
     activeVm = null;
+    activeDropFs = null;
     if (oldVm) await oldVm.stop();
 
     onStatus("Loading unkernel (Linux 7.x Wasm)...");
@@ -69,7 +77,9 @@ export async function bootRealLinux({
       }
     }
 
-    // Real Linux commands wired over AF_VSOCK to MoonBit (`demo.mjs`)!
+    const decoder = new TextDecoder();
+
+    // Real Linux commands wired over AF_VSOCK to MoonBit (`demo.mjs` + `duckdb.mbt/engine`)!
     const commands = {
       "moon-crc32": async (ctx) => {
         const t0 = performance.now();
@@ -82,7 +92,6 @@ export async function bootRealLinux({
           typeof moonHandlers.crc32Update === "function" &&
           typeof moonHandlers.crc32Finish === "function"
         ) {
-          // Zero-concatenation streaming path: hash each chunk as it arrives from AF_VSOCK.
           let state = moonHandlers.crc32Init();
           const reader = ctx.stdin.getReader();
           try {
@@ -117,7 +126,7 @@ export async function bootRealLinux({
         onTrace({
           layer: "moonbit",
           title: `Linux PID ${ctx.pid} → moon-crc32 (Streaming ParavirtOffload)`,
-          detail: `${totalBytes} B | total ${totalMs.toFixed(2)} ms (MoonBit hash ${hashMs.toFixed(2)} ms, I/O and other overhead ${ipcMs.toFixed(2)} ms)`,
+          detail: `${totalBytes} B | total ${totalMs.toFixed(2)} ms (MoonBit hash ${hashMs.toFixed(2)} ms, I/O ${ipcMs.toFixed(2)} ms)`,
         });
         return out + "\n";
       },
@@ -144,9 +153,66 @@ export async function bootRealLinux({
         });
         return out + "\n";
       },
+      "moon-sql": async (ctx) => {
+        const t0 = performance.now();
+        let stdinText = "";
+        if (!ctx.isTTY?.stdin && ctx.stdin) {
+          const input = await readAllStream(ctx.stdin);
+          stdinText = decoder.decode(input);
+        }
+        const res = await executeMoonSql(ctx.args || [], stdinText);
+        const totalMs = performance.now() - t0;
+        onTrace({
+          layer: "moonbit",
+          title: `Linux PID ${ctx.pid} → moon-sql (duckdb.mbt/engine)`,
+          detail: `in=${res.inputRows} rows | out=${res.json?.row_count ?? 0} rows | engine ${res.ms.toFixed(2)} ms (total ${totalMs.toFixed(2)} ms)`,
+        });
+        onSqlResult({
+          pid: ctx.pid,
+          args: ctx.args || [],
+          sql: res.opts.sql,
+          inputRows: res.inputRows,
+          ms: res.ms,
+          totalMs,
+          result: res.json,
+        });
+        // The SDK maps a rejected host command to stderr + exit 1, whereas
+        // returning an error message as a string would tell sh it succeeded.
+        if (!res.json?.ok) throw new Error(res.json?.error || res.text);
+        return res.text + "\n";
+      },
+      "moon-sql-bench": async (ctx) => {
+        const t0 = performance.now();
+        const kindArg = (ctx.args?.[0] || "topn").toLowerCase();
+        const nRows = Number(ctx.args?.[1] ?? 20000);
+        const matched = BENCH_WORKLOADS.find((w) => w.key === kindArg || String(w.id) === kindArg);
+        if (!matched || !Number.isInteger(nRows) || nRows < 100 || nRows > 200000 || ctx.args.length > 2) {
+          throw new Error("Usage: moon-sql-bench [topn|hashjoin|groupby] [100..200000]");
+        }
+        const b = await runSqlBenchmark({ kindId: matched.id, nRows });
+        const totalMs = performance.now() - t0;
+        onTrace({
+          layer: "wasm",
+          title: `Linux PID ${ctx.pid} → moon-sql-bench (${matched.key}, ${nRows} rows)`,
+          detail: `JS ${b.jsMs.toFixed(2)} ms vs Wasm ${b.wasmMs.toFixed(2)} ms (${b.speedup.toFixed(2)}x) | total ${totalMs.toFixed(2)} ms`,
+        });
+        const lines = [
+          `Workload : ${matched.label}`,
+          `Rows     : ${nRows}`,
+          `Host JS  : ${b.jsMs.toFixed(2)} ms (${b.jsResult?.row_count ?? 0} rows)`,
+          `Wasm     : ${b.wasmMs.toFixed(2)} ms (${b.wasmRows} rows, module_cached=${b.wasmCached})`,
+          `Speedup  : Wasm is ${b.speedup.toFixed(2)}x vs JS`,
+        ];
+        return lines.join("\n") + "\n";
+      },
     };
 
     const opts = { memoryMiB, shm: true, commands };
+    const dropFs = enableDropMount ? new sdk.MemoryFs(initialDropFiles || {}) : null;
+    if (dropFs) {
+      opts.mounts = { "/mnt/drop": dropFs };
+    }
+
     if (distroName === "alpine") {
       onStatus(`Downloading ${distroName} rootfs image...`);
       const response = await fetch(new URL("alpine.erofs", vendor));
@@ -167,12 +233,18 @@ export async function bootRealLinux({
     onStatus("Booting real Linux 7.x kernel in WebAssembly...");
     const vm = await sdk.createKernel(opts);
     activeVm = vm;
-    void vm.exited.then(() => { if (activeVm === vm) activeVm = null; });
+    activeDropFs = dropFs;
+    void vm.exited.then(() => {
+      if (activeVm === vm) {
+        activeVm = null;
+        activeDropFs = null;
+      }
+    });
 
-    const decoder = new TextDecoder();
+    const outDecoder = new TextDecoder();
     if (typeof vm.onOutput === "function") {
       vm.onOutput((bytes) => {
-        onOutput(decoder.decode(bytes, { stream: true }));
+        onOutput(outDecoder.decode(bytes, { stream: true }));
       });
     }
 
@@ -181,7 +253,7 @@ export async function bootRealLinux({
     onTrace({
       layer: "linux",
       title: `Real Linux 7.x Kernel Booted (${bootMs} ms)`,
-      detail: `distro=${distroName}, memory=${memoryMiB} MiB, shm device enabled, registered commands: moon-crc32, moon-rle, moon-wasm`,
+      detail: `distro=${distroName}, memory=${memoryMiB} MiB, commands: moon-crc32, moon-rle, moon-wasm, moon-sql, moon-sql-bench${enableDropMount ? ", mount=/mnt/drop" : ""}`,
     });
     return vm;
   } finally {
@@ -189,9 +261,33 @@ export async function bootRealLinux({
   }
 }
 
+export function isLinuxBooted() {
+  return activeVm !== null;
+}
+
 export function writeLinux(line) {
   if (!activeVm || typeof activeVm.write !== "function") return false;
   activeVm.write(line.endsWith("\n") ? line : line + "\n");
+  return true;
+}
+
+export function writeLinuxRaw(str) {
+  if (!activeVm || typeof activeVm.write !== "function") return false;
+  activeVm.write(str);
+  return true;
+}
+
+export function writeDropFile(name, content) {
+  if (!activeDropFs) return false;
+  const clean = "/" + String(name).replace(/^\/+/, "");
+  activeDropFs.writeFile(clean, content);
+  return true;
+}
+
+export function removeDropFile(name) {
+  if (!activeDropFs) return false;
+  const clean = "/" + String(name).replace(/^\/+/, "");
+  activeDropFs.rm(clean, { force: true });
   return true;
 }
 

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ガイド付き SQL ファイルシステム Explorer — moon-linux × duckdb.mbt</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+    .preset-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      text-align: left;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .preset-btn:hover, .preset-btn.active { border-color: var(--green); }
+    .preset-btn strong { display: block; font-size: 0.88rem; margin-bottom: 0.2rem; }
+    .preset-btn small { color: var(--muted); font-size: 0.75rem; display: block; }
+    .cmd-banner {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: #b7d7ff;
+      background: #050910;
+      border: 1px solid #1b283d;
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+      margin-bottom: 0.75rem;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
+          <h1>🧭 ガイド付き SQL ファイルシステム Explorer</h1>
+          <p class="sub">
+            プリセットボタンを押すだけで、ブラウザ内 Linux 7.x のファイルシステムや <code>/etc</code>・<code>/proc</code> を <code>moon-sql</code>（<code>duckdb.mbt/engine</code>）で自動探索し、結果テーブルと実行コマンドを並べて表示します。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot">1. Linux 7.x を起動</button>
+      <button class="btn ghost" id="btn-coi">COI 有効化</button>
+      <span class="status" id="status">未起動</span>
+    </div>
+
+    <div class="preset-grid" id="preset-grid"></div>
+
+    <div class="split">
+      <section class="pane">
+        <div class="pane-head">
+          <span>📊 SQL 探索結果（duckdb.mbt/engine）</span>
+          <span class="badge blue" id="active-label">プリセット未選択</span>
+        </div>
+        <div class="pane-body">
+          <div class="cmd-banner" id="cmd-banner">上のプリセットを押すと、ここに実行された Linux + moon-sql パイプラインが表示されます。</div>
+          <div class="sql-meta" id="sql-meta">待機中...</div>
+          <div class="sql-table-wrap" id="sql-table" style="max-height:360px;">
+            <div style="padding:1rem;color:var(--muted);font-size:.82rem;">Linux を起動してからプリセットを選んでください。</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 Linux 7.x ターミナルログ</span>
+        </div>
+        <div class="pane-body">
+          <pre class="term" id="term" style="height:430px;">「1. Linux 7.x を起動」を押すとシェルが起動します。</pre>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import {
+      bindBoot, initCapabilityBadges,
+      bindCoiButton,
+      loadMoonHandlers,
+      renderSqlTable,
+    } from "./demos-common.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const PRESETS = [
+      {
+        title: "📦 /bin のサイズ Top 10",
+        desc: "実行ファイル・シンボリックリンクのサイズ上位を SQL で抽出",
+        cmd: 'ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"',
+      },
+      {
+        title: "👥 /etc/passwd シェル分布",
+        desc: "ログインシェル別のユーザー数と最小/最大 UID を集計",
+        cmd: 'cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) AS users, MIN(uid) AS min_uid, MAX(uid) AS max_uid FROM stdin GROUP BY shell ORDER BY users DESC"',
+      },
+      {
+        title: "🗂️ /etc 直下のサイズ Top 12",
+        desc: "ディレクトリを除いた項目をサイズの降順に表示",
+        cmd: 'ls -la /etc | awk "NR>1 && !/^d/ {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 12"',
+      },
+      {
+        title: "🧠 /proc/meminfo 上位メトリクス",
+        desc: "Linux カーネルのメモリ統計を数値ソートで可視化",
+        cmd: 'cat /proc/meminfo | moon-sql -c metric,kb,unit "SELECT metric, kb FROM stdin WHERE kb > 0 ORDER BY kb DESC LIMIT 12"',
+      },
+      {
+        title: "⚙️ 実行中プロセス一覧（ps）",
+        desc: "現在のプロセスを PID 昇順でテーブル表示",
+        cmd: 'ps | moon-sql --header -c pid,user,vsz,stat,cmd "SELECT pid, user, stat, cmd FROM stdin ORDER BY pid ASC"',
+      },
+    ];
+
+    const presetGrid = document.getElementById("preset-grid");
+    const cmdBanner = document.getElementById("cmd-banner");
+    const activeLabel = document.getElementById("active-label");
+    const term = document.getElementById("term");
+    const statusEl = document.getElementById("status");
+    const sqlMeta = document.getElementById("sql-meta");
+    const sqlTable = document.getElementById("sql-table");
+
+    PRESETS.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.className = "preset-btn";
+      btn.innerHTML = `<strong>${p.title}</strong><small>${p.desc}</small>`;
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeLabel.textContent = p.title;
+        cmdBanner.textContent = "$ " + p.cmd;
+        if (!writeLinux(p.cmd)) {
+          term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
+        }
+      });
+      presetGrid.append(btn);
+    });
+
+    bindBoot("btn-boot", async () => {
+      term.textContent = "";
+      const filterOutput = createTerminalLogFilter();
+      try {
+        const moonHandlers = await loadMoonHandlers();
+        await bootRealLinux({
+          distroName: "none",
+          memoryMiB: 128,
+          moonHandlers,
+          onStatus: (s) => { statusEl.textContent = s; },
+          onSqlResult: (payload) => renderSqlTable(sqlTable, sqlMeta, payload),
+          onOutput: (chunk) => {
+            term.textContent += filterOutput(chunk);
+            term.scrollTop = term.scrollHeight;
+          },
+        });
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+      }
+    });
+  </script>
+</body>
+</html>

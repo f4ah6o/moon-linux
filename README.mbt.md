@@ -39,8 +39,9 @@ moon run cmd/main
 
 ## Browser demo
 
-[Open the GitHub Pages demo](https://f4ah6o.github.io/moon-linux/) in a browser
-with WebAssembly JSPI. Boot the base shell or Alpine and run:
+Browse the [GitHub Pages demo catalog](https://f4ah6o.github.io/moon-linux/).
+For the original guest shell, open the [Linux console](https://f4ah6o.github.io/moon-linux/console.html)
+in a browser with WebAssembly JSPI. Boot the base shell or Alpine and run:
 
 ```sh
 printf 123456789 | moon-crc32

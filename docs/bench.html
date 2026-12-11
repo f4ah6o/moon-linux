@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wasm vs Host JS SQL ベンチ対決 — moon-linux × duckdb.mbt</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    .bench-bars { display: flex; flex-direction: column; gap: 0.85rem; margin: 0.75rem 0 1rem; }
+    .bar-row { display: flex; flex-direction: column; gap: 0.3rem; }
+    .bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+    .bar-track {
+      height: 22px;
+      background: #050910;
+      border: 1px solid #1b283d;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      transition: width 0.35s ease;
+    }
+    .bar-fill.js { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+    .bar-fill.wasm { background: linear-gradient(90deg, #7c3aed, #a78bfa); }
+    .speedup-banner {
+      padding: 0.75rem 1rem;
+      border-radius: 10px;
+      background: #140f29;
+      border: 1px solid #463278;
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      color: #ddd6fe;
+      margin-bottom: 0.9rem;
+    }
+    .sql-preview {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: #b7d7ff;
+      background: #050910;
+      border: 1px solid #1b283d;
+      border-radius: 8px;
+      padding: 0.6rem 0.75rem;
+      margin-bottom: 0.85rem;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
+          <h1>⚡ ブラウザ内 Wasm vs JS SQL ベンチ対決</h1>
+          <p class="sub">
+            同一の Pure MoonBit <code>duckdb.mbt/engine</code> ソースを <code>--target wasm</code>（ゼロインポート線形メモリ Wasm）と <code>--target js</code>（JavaScript）の両方にコンパイルし、TopN・Hash Join・Group By を実測比較します。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <select class="select-input" id="sel-workload">
+        <option value="0">TopN — ORDER BY score DESC LIMIT 10</option>
+        <option value="1">Hash Join — orders ⋈ users + GROUP BY</option>
+        <option value="2">Group By — COUNT / SUM / MAX 集約</option>
+      </select>
+      <select class="select-input" id="sel-rows">
+        <option value="5000">5,000 行</option>
+        <option value="20000" selected>20,000 行</option>
+        <option value="50000">50,000 行</option>
+        <option value="100000">100,000 行</option>
+      </select>
+      <button class="btn purple" id="btn-run-bench">▶ ブラウザで即ベンチ実行</button>
+      <button class="btn primary" id="btn-boot">Linux 7.x を起動してゲストから実行</button>
+      <button class="btn ghost" id="btn-coi">COI 有効化</button>
+      <span class="status" id="status">準備完了（Linux 未起動でも即計測できます）</span>
+    </div>
+
+    <div class="split-even">
+      <!-- Left: Benchmark Results -->
+      <section class="pane">
+        <div class="pane-head">
+          <span>📊 実測レイテンシ比較（同一 MoonBit コード）</span>
+          <span class="badge purple">JS vs Wasm</span>
+        </div>
+        <div class="pane-body">
+          <div class="sql-preview" id="sql-preview">SELECT id, grp, score FROM items ORDER BY score DESC LIMIT 10</div>
+          <div class="speedup-banner" id="speedup-banner">「▶ ブラウザで即ベンチ実行」を押すと、Wasm と JS の両ターゲットで duckdb.mbt/engine を走らせます。</div>
+
+          <div class="bench-bars">
+            <div class="bar-row">
+              <div class="bar-label">
+                <span style="color:var(--blue);">Browser JS (--target js)</span>
+                <span id="js-time">—</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill js" id="bar-js"></div></div>
+            </div>
+            <div class="bar-row">
+              <div class="bar-label">
+                <span style="color:var(--purple);">Browser Wasm (--target wasm)</span>
+                <span id="wasm-time">—</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill wasm" id="bar-wasm"></div></div>
+            </div>
+          </div>
+
+          <div class="sql-meta" id="sql-meta">クエリ結果サンプル</div>
+          <div class="sql-table-wrap" id="sql-table">
+            <div style="padding:1rem;color:var(--muted);font-size:.82rem;">ベンチマーク実行後に上位行が表示されます。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Linux Shell AF_VSOCK Runner -->
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 Linux ゲストから <code>moon-sql-bench</code> を実行</span>
+          <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">AF_VSOCK → ホスト側で計測</span>
+        </div>
+        <div class="pane-body">
+          <div class="quick-cmds">
+            <button class="cmd" data-cmd="moon-sql-bench topn 20000">
+              moon-sql-bench topn 20000
+              <small>TopN 2万行（Linux → AF_VSOCK）</small>
+            </button>
+            <button class="cmd" data-cmd="moon-sql-bench hashjoin 20000">
+              moon-sql-bench hashjoin 20000
+              <small>Hash Join 2万行</small>
+            </button>
+            <button class="cmd" data-cmd="moon-sql-bench groupby 50000">
+              moon-sql-bench groupby 50000
+              <small>Group By 5万行</small>
+            </button>
+          </div>
+          <pre class="term" id="term" style="height:310px;">Linux ゲストからの AF_VSOCK 経由での実行を試す場合は、上の「Linux 7.x を起動してゲストから実行」を押してください。</pre>
+          <div class="trace-list" id="trace-list" style="max-height:140px;margin-top:.65rem;"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { runSqlBenchmark, BENCH_WORKLOADS } from "./moon-sql-runtime.mjs";
+    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import {
+      bindBoot, bindCoiButton, initCapabilityBadges,
+      loadMoonHandlers,
+      addTraceItem,
+      renderSqlTable,
+    } from "./demos-common.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const selWorkload = document.getElementById("sel-workload");
+    const selRows = document.getElementById("sel-rows");
+    const sqlPreview = document.getElementById("sql-preview");
+    const banner = document.getElementById("speedup-banner");
+    const jsTimeEl = document.getElementById("js-time");
+    const wasmTimeEl = document.getElementById("wasm-time");
+    const barJs = document.getElementById("bar-js");
+    const barWasm = document.getElementById("bar-wasm");
+    const sqlMeta = document.getElementById("sql-meta");
+    const sqlTable = document.getElementById("sql-table");
+    const statusEl = document.getElementById("status");
+    const term = document.getElementById("term");
+    const traceList = document.getElementById("trace-list");
+
+    const syncSqlPreview = () => {
+      const id = Number(selWorkload.value);
+      const w = BENCH_WORKLOADS.find((x) => x.id === id) || BENCH_WORKLOADS[0];
+      sqlPreview.textContent = w.sql;
+    };
+    selWorkload.addEventListener("change", syncSqlPreview);
+    syncSqlPreview();
+
+    document.getElementById("btn-run-bench").addEventListener("click", async () => {
+      const kindId = Number(selWorkload.value);
+      const nRows = Number(selRows.value);
+      statusEl.textContent = `計測中 (${nRows.toLocaleString()} 行)...`;
+      banner.textContent = "moon-sql.mjs と moon-sql.wasm をロードして実行中...";
+      try {
+        const res = await runSqlBenchmark({ kindId, nRows });
+        const maxMs = Math.max(res.jsMs, res.wasmMs, 0.01);
+        jsTimeEl.textContent = `${res.jsMs.toFixed(2)} ms (${res.jsResult?.row_count ?? 0} rows)`;
+        wasmTimeEl.textContent = `${res.wasmMs.toFixed(2)} ms (${res.wasmRows} rows${res.wasmCached ? ", Module cached" : ", 初回ロード・コンパイル時間は除外"})`;
+        barJs.style.width = `${Math.max(4, (res.jsMs / maxMs) * 100)}%`;
+        barWasm.style.width = `${Math.max(4, (res.wasmMs / maxMs) * 100)}%`;
+        banner.textContent =
+          res.speedup >= 1
+            ? `Wasm が JS より ${res.speedup.toFixed(2)}x 高速 (${res.workload.key}, ${nRows.toLocaleString()} 行)`
+            : `JS が Wasm より ${(1 / res.speedup).toFixed(2)}x 高速 (${res.workload.key}, ${nRows.toLocaleString()} 行)`;
+        renderSqlTable(sqlTable, sqlMeta, {
+          inputRows: nRows,
+          ms: res.jsMs,
+          result: res.jsResult,
+        });
+        statusEl.textContent = `完了 (Wasm ${res.wasmMs.toFixed(1)} ms / JS ${res.jsMs.toFixed(1)} ms)`;
+      } catch (e) {
+        statusEl.textContent = "ベンチエラー";
+        banner.textContent = `エラー: ${e.message}`;
+      }
+    });
+
+    bindBoot("btn-boot", async () => {
+      term.textContent = "";
+      traceList.innerHTML = "";
+      const filterOutput = createTerminalLogFilter();
+      try {
+        const moonHandlers = await loadMoonHandlers();
+        await bootRealLinux({
+          distroName: "none",
+          memoryMiB: 128,
+          moonHandlers,
+          onStatus: (s) => { statusEl.textContent = s; },
+          onTrace: (ev) => addTraceItem(traceList, ev),
+          onOutput: (chunk) => {
+            term.textContent += filterOutput(chunk);
+            term.scrollTop = term.scrollHeight;
+          },
+        });
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+      }
+    });
+
+    document.querySelectorAll("button.cmd").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!writeLinux(btn.dataset.cmd)) {
+          term.textContent += "\n[未起動] 先に Linux 7.x を起動してください。\n";
+        }
+      });
+    });
+  </script>
+</body>
+</html>

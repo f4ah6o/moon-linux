@@ -1,0 +1,22 @@
+import {
+  "f4ah6o/duckdb/engine",
+}
+
+options(
+  link: {
+    "js": {
+      "exports": [
+        "sql_exec_json",
+        "sql_exec_table",
+        "sql_exec_tsv",
+        "sql_query_tsv",
+        "sql_bench_run",
+        "wasm_bench_run",
+      ],
+      "format": "esm",
+    },
+    "wasm": { "exports": [ "wasm_bench_run" ] },
+  },
+)
+
+pkgtype(kind: "foreign_library")

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browser osquery — Unix パイプ × moon-sql</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
+          <h1>🔍 Browser osquery — Unix パイプ × moon-sql</h1>
+          <p class="sub">
+            ブラウザ内 Linux 7.x の <code>ps</code>・<code>/etc/passwd</code>・<code>/proc/meminfo</code>・ファイル一覧をパイプで <code>moon-sql</code>（Pure MoonBit <code>duckdb.mbt/engine</code>）へ流し込み、リアルタイムに SQL テーブル集計します。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot">1. Linux 7.x を起動</button>
+      <button class="btn ghost" id="btn-mutate">2. /tmp にテストファイルを生成</button>
+      <button class="btn ghost" id="btn-coi">COI 有効化</button>
+      <span class="status" id="status">未起動</span>
+    </div>
+
+    <div class="split">
+      <!-- Left: Linux Terminal + Quick osquery Pipelines -->
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 Linux 7.x シェル（AF_VSOCK → moon-sql）</span>
+          <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">stdin → duckdb.mbt</span>
+        </div>
+        <div class="pane-body">
+          <div class="quick-cmds">
+            <button class="cmd" data-cmd='cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) AS users, MIN(uid) AS min_uid, MAX(uid) AS max_uid FROM stdin GROUP BY shell ORDER BY users DESC"'>
+              /etc/passwd シェル集計
+              <small>colon 区切りを BIGINT 自動推論して GROUP BY</small>
+            </button>
+            <button class="cmd" data-cmd='ps | moon-sql --header -c pid,user,vsz,stat,cmd "SELECT user, COUNT(*) AS procs FROM stdin GROUP BY user ORDER BY procs DESC"'>
+              ps プロセス集計
+              <small>実行中プロセスをユーザー別に集計</small>
+            </button>
+            <button class="cmd" data-cmd='cat /proc/meminfo | moon-sql -c metric,kb,unit "SELECT metric, kb FROM stdin WHERE kb > 0 ORDER BY kb DESC LIMIT 10"'>
+              /proc/meminfo Top 10
+              <small>カーネルメモリ統計を SQL でソート</small>
+            </button>
+            <button class="cmd" data-cmd='ls -la /tmp | awk "NR>1 && !/^d/ {print \$5 \"\t\" \$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"'>
+              /tmp ファイル容量 Top 10
+              <small>上のボタンでファイル生成後に押すと即反映</small>
+            </button>
+          </div>
+
+          <pre class="term" id="term">「1. Linux 7.x を起動」を押してから、上のクエリボタンを押すか下の入力欄から任意のパイプを実行してください。</pre>
+          <div class="input-row">
+            <input class="cmd-input" id="cmd-input" placeholder='例: ls -la /etc | moon-sql -c perm,n,u,g,size,m,d,t,name "SELECT name, size FROM stdin LIMIT 10"' />
+            <button class="btn blue" id="btn-send">実行</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Live SQL Result Table + Custom SQL Runner + Tracer -->
+      <div style="display:flex;flex-direction:column;gap:1rem;">
+        <section class="pane">
+          <div class="pane-head">
+            <span>📊 ライブ SQL 結果（duckdb.mbt/engine）</span>
+            <span class="badge blue">Live</span>
+          </div>
+          <div class="pane-body">
+            <div class="sql-meta" id="sql-meta">まだ moon-sql が実行されていません</div>
+            <div class="sql-table-wrap" id="sql-table">
+              <div style="padding:1rem;color:var(--muted);font-size:.82rem;">
+                左の Linux シェルで <code>moon-sql</code> を実行すると、ここに結果テーブルがリアルタイム描画されます。
+              </div>
+            </div>
+            <div style="margin-top:.75rem;">
+              <label style="display:block;font-size:.76rem;color:var(--muted);margin-bottom:.3rem;">
+                カスタム SQL（<code>cat /etc/passwd</code> を入力にして即実行）
+              </label>
+              <textarea class="sql-input" id="custom-sql">SELECT user, uid, home, shell FROM stdin WHERE uid < 1000 ORDER BY uid ASC</textarea>
+              <div style="display:flex;justify-content:flex-end;margin-top:.45rem;">
+                <button class="btn blue" id="btn-run-custom">この SQL を Linux 経由で実行</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pane">
+          <div class="pane-head">
+            <span>🔍 実行トレース</span>
+          </div>
+          <div class="pane-body">
+            <div class="trace-list" id="trace-list" style="max-height:190px;"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import {
+      bindBoot, initCapabilityBadges,
+      bindCoiButton,
+      loadMoonHandlers,
+      addTraceItem,
+      renderSqlTable,
+    } from "./demos-common.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const term = document.getElementById("term");
+    const statusEl = document.getElementById("status");
+    const traceList = document.getElementById("trace-list");
+    const sqlMeta = document.getElementById("sql-meta");
+    const sqlTable = document.getElementById("sql-table");
+    const cmdInput = document.getElementById("cmd-input");
+
+    const start = async () => {
+      term.textContent = "";
+      traceList.innerHTML = "";
+      const filterOutput = createTerminalLogFilter();
+      try {
+        const moonHandlers = await loadMoonHandlers();
+        await bootRealLinux({
+          distroName: "none",
+          memoryMiB: 128,
+          moonHandlers,
+          onStatus: (s) => { statusEl.textContent = s; },
+          onTrace: (ev) => addTraceItem(traceList, ev),
+          onSqlResult: (payload) => renderSqlTable(sqlTable, sqlMeta, payload),
+          onOutput: (chunk) => {
+            term.textContent += filterOutput(chunk);
+            term.scrollTop = term.scrollHeight;
+          },
+        });
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+      }
+    };
+
+    const sendCmd = (cmd) => {
+      if (!cmd.trim()) return;
+      if (!writeLinux(cmd)) {
+        term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
+      }
+    };
+
+    bindBoot("btn-boot", start);
+    document.getElementById("btn-mutate").addEventListener("click", () => {
+      sendCmd(
+        'dd if=/dev/zero of=/tmp/big.bin bs=1024 count=64 2>/dev/null; dd if=/dev/zero of=/tmp/mid.log bs=1024 count=16 2>/dev/null; echo "hello moon-linux" > /tmp/note.txt; ls -la /tmp'
+      );
+    });
+    document.getElementById("btn-send").addEventListener("click", () => {
+      sendCmd(cmdInput.value);
+      cmdInput.value = "";
+    });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { sendCmd(cmdInput.value); cmdInput.value = ""; }
+    });
+    document.querySelectorAll("button.cmd").forEach((btn) => {
+      btn.addEventListener("click", () => sendCmd(btn.dataset.cmd));
+    });
+    document.getElementById("btn-run-custom").addEventListener("click", () => {
+      const sql = document.getElementById("custom-sql").value;
+      if (/[\x00-\x08\x0b-\x1f\x7f]/.test(sql)) {
+        statusEl.textContent = "SQL に制御文字は使用できません";
+        return;
+      }
+      sendCmd(`cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell '${sql.replaceAll("'", "'\\''")}'`);
+    });
+  </script>
+</body>
+</html>

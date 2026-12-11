@@ -19,29 +19,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: moon-linux
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: f4ah6o/duckdb.mbt
+          ref: 0067af599ab7464c83cad5164e655a857192ca89
+          path: duckdb.mbt
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Test browser terminal log formatting
-        run: node --test scripts/alpine/terminal-log.test.mjs
       - name: Install MoonBit
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
-      - name: Build JS demo bundle
+      - name: Build JS demo bundle and moon-sql (JS + Wasm)
+        working-directory: moon-linux
         run: |
           moon test --target js
           moon build --target js --release
           cp _build/js/release/build/demo/demo.js docs/demo.mjs
+          node scripts/build-moon-sql.mjs
+          mkdir -p docs/vendor/duckdb.mbt
+          cp ../duckdb.mbt/LICENSE docs/vendor/duckdb.mbt/LICENSE
       - name: Stage pinned guest runtime and Alpine image
+        working-directory: moon-linux
         run: |
           npm ci --prefix scripts/alpine --ignore-scripts --no-audit --no-fund
           node scripts/alpine/stage-pages.mjs
+      - name: Test staged demo and guest bridge
+        working-directory: moon-linux
+        run: node --test scripts/alpine/*.test.mjs
       - name: Name the artifact for this attempt
         id: metadata
         run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: moon-linux/docs
           name: ${{ steps.metadata.outputs.name }}
 
   deploy:

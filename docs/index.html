@@ -3,286 +3,333 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>moon-linux — ブラウザ内の本物の Linux 7.x × MoonBit ホストコマンド</title>
+  <title>moon-linux × duckdb.mbt — Demo Catalog</title>
+  <link rel="stylesheet" href="./demos-common.css" />
   <style>
-    :root {
-      --bg: #070b12;
-      --surface: #0f1623;
-      --border: #223047;
-      --text: #eef4fc;
-      --muted: #8ea1bf;
-      --green: #34d399;
-      --blue: #38bdf8;
-      --purple: #a78bfa;
-      --warn: #fbbf24;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.5; }
-    header {
-      padding: 1.25rem 1.5rem;
+    .hero {
+      padding: 1.8rem 1.5rem 1.5rem;
       border-bottom: 1px solid var(--border);
-      background: #0b111d;
+      background:
+        radial-gradient(900px 300px at 15% 0%, rgba(56, 189, 248, 0.14), transparent 70%),
+        radial-gradient(700px 260px at 85% 0%, rgba(52, 211, 153, 0.12), transparent 70%),
+        #0b111d;
     }
-    .wrap { max-width: 1180px; margin: 0 auto; }
-    .top-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
-    h1 { margin: 0; font-size: 1.4rem; }
-    .sub { color: var(--muted); font-size: .88rem; margin: .25rem 0 0; }
-    .badges { display: flex; gap: .45rem; flex-wrap: wrap; }
-    .badge {
-      font-family: var(--mono); font-size: .74rem; padding: .22rem .6rem; border-radius: 999px;
-      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
-    }
-    .badge.ok { border-color: #1f5c46; color: var(--green); background: #0a241b; }
-    .badge.warn { border-color: #5c4316; color: var(--warn); background: #261c0b; }
-
-    main { max-width: 1180px; margin: 1rem auto 2.5rem; padding: 0 1.5rem; }
-    .toolbar {
-      display: flex; flex-wrap: wrap; gap: .55rem; align-items: center;
-      margin-bottom: .9rem; padding: .85rem 1rem;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-    }
-    button.btn {
-      border: none; border-radius: 8px; padding: .5rem .95rem; font-weight: 700; font-size: .84rem; cursor: pointer;
-    }
-    button.btn.primary { background: var(--green); color: #041d14; }
-    button.btn.blue { background: var(--blue); color: #041322; }
-    button.btn.ghost { background: #162135; color: var(--text); border: 1px solid var(--border); }
-    .status { margin-left: auto; font-family: var(--mono); font-size: .82rem; color: var(--green); }
-
-    .split { display: grid; grid-template-columns: 1.65fr 1fr; gap: 1rem; align-items: start; }
-    @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
-
-    .pane {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-    }
-    .pane-head {
-      padding: .6rem .95rem; border-bottom: 1px solid var(--border); background: #131c2c;
-      display: flex; justify-content: space-between; align-items: center; font-size: .84rem; font-weight: 700;
-    }
-    .pane-body { padding: .85rem; }
-
-    .quick-cmds { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .75rem; }
-    button.cmd {
-      background: #0a101b; color: #cfe2ff; border: 1px solid var(--border); border-radius: 6px;
-      padding: .35rem .65rem; font-family: var(--mono); font-size: .76rem; cursor: pointer; text-align: left;
-    }
-    button.cmd:hover { border-color: var(--green); color: var(--green); }
-    button.cmd small { display: block; color: var(--muted); font-family: var(--sans); font-size: .7rem; margin-top: 2px; }
-
-    pre#term {
-      margin: 0; padding: .95rem; background: #03060b; border: 1px solid #1b283d; border-radius: 8px;
-      font-family: var(--mono); font-size: .81rem; color: #d5e8ff;
-      height: 410px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
-    }
-    .input-row { display: flex; gap: .5rem; margin-top: .65rem; }
-    input#cmd-input {
-      flex: 1; background: #050910; color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: .5rem .75rem; font-family: var(--mono); font-size: .85rem;
+    .hero h1 { font-size: 1.7rem; margin: 0; }
+    .hero .sub { font-size: 0.94rem; margin-top: 0.45rem; }
+    .hero-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      margin-top: 1rem;
+      align-items: center;
     }
 
-    /* Live execution tracer */
-    .trace-list { display: flex; flex-direction: column; gap: .55rem; max-height: 495px; overflow-y: auto; }
-    .trace-item {
-      border-radius: 8px; padding: .65rem .75rem; border-left: 3px solid var(--border);
-      background: #0a101b; font-size: .8rem;
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin: 1.1rem 0 1rem;
+      align-items: center;
     }
-    .trace-item.linux { border-left-color: var(--green); }
-    .trace-item.moonbit { border-left-color: var(--blue); background: #0a1929; }
-    .trace-item.wasm { border-left-color: var(--purple); background: #161129; }
-    .trace-title { font-family: var(--mono); font-weight: 700; margin-bottom: .2rem; }
-    .trace-detail { color: var(--muted); font-family: var(--mono); font-size: .75rem; }
-    .legend { display: flex; gap: .6rem; font-size: .72rem; font-family: var(--mono); color: var(--muted); }
+    .chip {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.34rem 0.82rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: #0e283b;
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    .catalog-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.15rem 1.2rem;
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+    .card:hover {
+      border-color: var(--blue);
+      transform: translateY(-2px);
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.5rem;
+      margin-bottom: 0.55rem;
+    }
+    .card-icon { font-size: 1.55rem; line-height: 1; }
+    .card-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; justify-content: flex-end; }
+    .tag {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      padding: 0.14rem 0.46rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: #0a101b;
+    }
+    .tag.sql { border-color: #1b4f6e; color: var(--blue); }
+    .tag.wasm { border-color: #463278; color: var(--purple); }
+    .tag.linux { border-color: #1f5c46; color: var(--green); }
+    .tag.mobile { border-color: #5c4316; color: var(--warn); }
+
+    .card h2 {
+      margin: 0 0 0.4rem;
+      font-size: 1.06rem;
+      color: var(--text);
+    }
+    .card p {
+      margin: 0 0 0.85rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      flex: 1;
+    }
+    .card-snippet {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: #b7d7ff;
+      background: #050910;
+      border: 1px solid #1b283d;
+      border-radius: 8px;
+      padding: 0.5rem 0.65rem;
+      margin-bottom: 0.9rem;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .card-meta { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
+
+    .arch-strip {
+      margin-top: 1.6rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem;
+    }
+    .arch-strip h3 { margin: 0 0 0.65rem; font-size: 0.95rem; }
+    .arch-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.85rem;
+    }
+    .arch-box {
+      background: #0a101b;
+      border: 1px solid #1b283d;
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      font-size: 0.82rem;
+    }
+    .arch-box strong { display: block; margin-bottom: 0.2rem; color: var(--text); }
+    .arch-box span { color: var(--muted); font-size: 0.78rem; }
   </style>
 </head>
 <body>
-  <header>
+  <header class="hero">
     <div class="wrap">
       <div class="top-bar">
         <div>
-          <h1>moon-linux — 本物の Linux 7.x in Browser × MoonBit</h1>
+          <h1>moon-linux × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            モック一切なし。ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、Linux シェルのパイプから直接 MoonBit 関数（<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code>）を AF_VSOCK 経由で実行します。CRC32 は入力を分割して処理します。
+            ブラウザ内で起動する本物の Linux 7.x（<code>unkernel.wasm</code>）と、Pure MoonBit の SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。デモ資材の読み込み後、計算はブラウザ内で行います。
           </p>
         </div>
         <div class="badges">
           <span class="badge" id="b-jspi">JSPI: ...</span>
           <span class="badge" id="b-coi">COI: ...</span>
+          <button class="btn ghost" id="btn-coi" style="padding:.28rem .65rem;font-size:.74rem;">COI 有効化</button>
         </div>
+      </div>
+      <div class="hero-links">
+        <a class="btn ghost" href="https://github.com/f4ah6o/moon-linux" target="_blank" rel="noopener">GitHub: f4ah6o/moon-linux</a>
+        <a class="btn ghost" href="https://github.com/f4ah6o/duckdb.mbt" target="_blank" rel="noopener">GitHub: f4ah6o/duckdb.mbt</a>
+        <span class="badge blue">Pure MoonBit SQL Engine</span>
+        <span class="badge ok">Linux 7.x in WebAssembly</span>
+        <span class="badge purple">JS + Wasm Multi-Target</span>
       </div>
     </div>
   </header>
 
   <main>
-    <div class="toolbar">
-      <button class="btn primary" id="btn-boot-base">1. Linux 7.x を起動（軽量・数秒）</button>
-      <button class="btn blue" id="btn-boot-alpine">Alpine Linux 3.24 を起動</button>
-      <button class="btn ghost" id="btn-coi">ブラウザ分離 (COI) を有効化</button>
-      <span class="status" id="status">未起動 — 上のボタンを押すと本物の Linux カーネルが起動します</span>
+    <div class="filters" id="filters">
+      <button class="chip active" data-filter="all">すべて (6)</button>
+      <button class="chip" data-filter="sql">SQL × Linux (5)</button>
+      <button class="chip" data-filter="bench">ベンチマーク (1)</button>
+      <button class="chip" data-filter="tool">実用ツール (3)</button>
+      <button class="chip" data-filter="core">コアコンソール (1)</button>
     </div>
 
-    <div class="split">
-      <!-- Left: Real Linux Terminal -->
-      <section class="pane">
-        <div class="pane-head">
-          <span>🐧 本物の Linux 7.x コンソール（ttyS0）</span>
-          <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">guest: linux/aarch64</span>
-        </div>
-        <div class="pane-body">
-          <div class="quick-cmds">
-            <button class="cmd" data-cmd="uname -a && ls -l /dev/kwshm">
-              uname -a &amp;&amp; ls -l /dev/kwshm
-              <small>本物の Linux 7.x と /dev/kwshm を確認</small>
-            </button>
-            <button class="cmd" data-cmd="echo -n 123456789 | moon-crc32">
-              echo -n 123456789 | moon-crc32
-              <small>Linux パイプ → MoonBit のストリーミング CRC32</small>
-            </button>
-            <button class="cmd" data-cmd="moon-wasm">
-              moon-wasm
-              <small>Linux からホスト側の Wasm 実行を呼び出す（コンパイル済み Module を再利用）</small>
-            </button>
-            <button class="cmd" data-cmd="time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | cksum' && time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | moon-crc32'">
-              2MB 速度対決（cksum vs moon-crc32）
-              <small>別方式のチェックサムを実測（速度倍率は比較しません）</small>
-            </button>
-          </div>
-          <pre id="term">まだ Linux は起動していません。
-上の「1. Linux 7.x を起動」を押すと、ここに本物の Linux カーネルのブートログとシェルプロンプトが出ます。
-（※ Chrome / Edge 137+、Firefox 153+、Safari 27+ の JSPI 対応ブラウザが必要です）</pre>
-          <div class="input-row">
-            <input id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, echo hi | moon-crc32）" />
-            <button class="btn blue" id="btn-send">実行</button>
+    <section class="catalog-grid" id="catalog-grid">
+      <article class="card" data-cats="sql tool">
+        <div class="card-top">
+          <span class="card-icon">🔍</span>
+          <div class="card-tags">
+            <span class="tag linux">AF_VSOCK</span>
+            <span class="tag sql">moon-sql</span>
           </div>
         </div>
-      </section>
+        <h2>1. Browser osquery — Unix パイプ × moon-sql</h2>
+        <p>
+          ブラウザ内 Linux の <code>ps</code>・<code>/etc/passwd</code>・<code>/proc/meminfo</code>・<code>ls</code> の出力をそのままパイプで <code>duckdb.mbt</code> に流し込み、右ペインのライブ SQL テーブルにリアルタイム集計します。
+        </p>
+        <div class="card-snippet">cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) FROM stdin GROUP BY shell"</div>
+        <div class="card-footer">
+          <span class="card-meta">Linux 7.x + Live Table</span>
+          <a class="btn primary" href="./osquery.html">デモを開く →</a>
+        </div>
+      </article>
 
-      <!-- Right: Live Execution Tracer -->
-      <section class="pane">
-        <div class="pane-head">
-          <span>🔍 いま裏で何が動いたか（リアルタイム監視）</span>
-          <div class="legend">
-            <span style="color:var(--green);">■ Linux</span>
-            <span style="color:var(--blue);">■ MoonBit</span>
-            <span style="color:var(--purple);">■ Wasm</span>
+      <article class="card" data-cats="sql tool">
+        <div class="card-top">
+          <span class="card-icon">🧹</span>
+          <div class="card-tags">
+            <span class="tag linux">moon-crc32</span>
+            <span class="tag sql">GROUP BY / HAVING</span>
           </div>
         </div>
-        <div class="pane-body">
-          <div class="trace-list" id="trace-list">
-            <div class="trace-item">
-              <div class="trace-title">待機中</div>
-              <div class="trace-detail">Linux を起動して <code>moon-crc32</code> や <code>moon-wasm</code> を実行すると、Linux カーネルのどの PID から MoonBit / Wasm が呼ばれたかがここにリアルタイム表示されます。CRC32 はハッシュ計算とその他の時間も表示します。</div>
-            </div>
+        <h2>2. moon-crc32 × moon-sql 重複ファイル検出</h2>
+        <p>
+          ストリーミング CRC32 オフロード（<code>moon-crc32</code>）でファイルハッシュを計算し、<code>duckdb.mbt</code> の <code>GROUP BY ... HAVING</code> で重複候補を抽出。デモ用コピーは内容の一致を確認してから削除します。
+        </p>
+        <div class="card-snippet">... | moon-sql --tsv -c crc,path "SELECT crc, COUNT(*) AS n FROM stdin GROUP BY crc HAVING n &gt; 1"</div>
+        <div class="card-footer">
+          <span class="card-meta">4-Step Guided Flow</span>
+          <a class="btn primary" href="./dedupe.html">デモを開く →</a>
+        </div>
+      </article>
+
+      <article class="card" data-cats="sql bench">
+        <div class="card-top">
+          <span class="card-icon">⚡</span>
+          <div class="card-tags">
+            <span class="tag wasm">Browser Wasm</span>
+            <span class="tag sql">Hash Join / TopN</span>
           </div>
         </div>
-      </section>
-    </div>
+        <h2>3. Wasm vs Host JS SQL ベンチ対決</h2>
+        <p>
+          同一の Pure MoonBit <code>duckdb.mbt/engine</code> コードを <code>--target wasm</code>（線形メモリ Wasm）と <code>--target js</code>（AF_VSOCK ホスト）の両方でビルドし、TopN・Hash Join・Group By をリアルタイム計測比較します。Linux 未起動でも即テスト可能。
+        </p>
+        <div class="card-snippet">moon-sql-bench hashjoin 20000  # Wasm vs Host JS</div>
+        <div class="card-footer">
+          <span class="card-meta">即時実行 + Linux 連携</span>
+          <a class="btn purple" href="./bench.html">ベンチを開く →</a>
+        </div>
+      </article>
+
+      <article class="card" data-cats="sql tool">
+        <div class="card-top">
+          <span class="card-icon">📂</span>
+          <div class="card-tags">
+            <span class="tag linux">9P /mnt/drop</span>
+            <span class="tag mobile">タッチ操作</span>
+          </div>
+        </div>
+        <h2>4. ローカルファイル D&amp;D データ分析シェル</h2>
+        <p>
+          手元の CSV / TSV / ログファイルをドラッグ＆ドロップすると、Linux の <code>/mnt/drop/</code> に 9P で即時マウント。外部送信ゼロのまま <code>grep</code> / <code>awk</code> / <code>moon-crc32</code> で前処理し、<code>moon-sql</code> で集計できます。スマホ向け補助キー付き。
+        </p>
+        <div class="card-snippet">cat /mnt/drop/sales.csv | moon-sql --csv --header "SELECT region, SUM(amount) FROM stdin GROUP BY region"</div>
+        <div class="card-footer">
+          <span class="card-meta">Zero Upload · MemoryFs</span>
+          <a class="btn blue" href="./drop-shell.html">デモを開く →</a>
+        </div>
+      </article>
+
+      <article class="card" data-cats="sql">
+        <div class="card-top">
+          <span class="card-icon">🧭</span>
+          <div class="card-tags">
+            <span class="tag sql">ワンクリック探索</span>
+            <span class="tag linux">Preset SQL</span>
+          </div>
+        </div>
+        <h2>5. ガイド付き SQL ファイルシステム Explorer</h2>
+        <p>
+          「容量 Top 10」「/etc のサイズ順」「<code>/etc/passwd</code> シェル分布」「<code>/proc</code> 探索」などのプリセットを押すだけで、対応する Linux パイプライン＋<code>moon-sql</code> が自動実行され、結果テーブルと SQL 解説が並びます。
+        </p>
+        <div class="card-snippet">ls -la /bin | moon-sql -c perm,links,u,g,size,m,d,t,name "SELECT name, size FROM stdin ORDER BY size DESC LIMIT 10"</div>
+        <div class="card-footer">
+          <span class="card-meta">初見おすすめ</span>
+          <a class="btn primary" href="./explorer.html">デモを開く →</a>
+        </div>
+      </article>
+
+      <article class="card" data-cats="core">
+        <div class="card-top">
+          <span class="card-icon">🐧</span>
+          <div class="card-tags">
+            <span class="tag linux">Linux 7.x / Alpine</span>
+            <span class="tag wasm">Live Tracer</span>
+          </div>
+        </div>
+        <h2>6. Core Linux 7.x &amp; Offload コンソール</h2>
+        <p>
+          <code>moon-linux</code> のオリジナルコンソール。軽量 Linux 7.x / Alpine Linux 3.24 の起動、<code>/dev/kwshm</code>、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-sql</code> と PID 単位のリアルタイム実行トレーサーを確認できます。
+        </p>
+        <div class="card-snippet">uname -a &amp;&amp; echo -n 123456789 | moon-crc32 &amp;&amp; moon-wasm</div>
+        <div class="card-footer">
+          <span class="card-meta">Original Console</span>
+          <a class="btn ghost" href="./console.html">コンソールを開く →</a>
+        </div>
+      </article>
+    </section>
+
+    <section class="arch-strip">
+      <h3>共通アーキテクチャ（モックなし・100% クライアント完結）</h3>
+      <div class="arch-cols">
+        <div class="arch-box">
+          <strong>🐧 Linux 7.x Guest (unkernel.wasm)</strong>
+          <span>WebAssembly JSPI 上で動く本物の Linux 7.x カーネル。BusyBox / Alpine 3.24 のシェルとパイプラインをそのまま実行。</span>
+        </div>
+        <div class="arch-box">
+          <strong>🔌 AF_VSOCK &amp; 9P Bridge</strong>
+          <span><code>moon-crc32</code>・<code>moon-sql</code>・<code>moon-sql-bench</code> をホストコマンドとして登録。ドロップされたファイルは <code>MemoryFs</code> 経由で <code>/mnt/drop</code> へ即時マウント。</span>
+        </div>
+        <div class="arch-box">
+          <strong>🦆 Pure MoonBit duckdb.mbt/engine</strong>
+          <span>FFI ゼロの Pure MoonBit SQL エンジンを <code>--target js</code> と <code>--target wasm</code> の両方にコンパイルし、<code>append_chunk</code> で高速ロード。</span>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script type="module">
-    import {
-      demo_crc32_bytes,
-      demo_crc32_init,
-      demo_crc32_update,
-      demo_crc32_finish,
-      demo_rle_bytes,
-      demo_run_wasm_pod,
-    } from "./demo.mjs";
-    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
-    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import { initCapabilityBadges, bindCoiButton } from "./demos-common.mjs";
+    initCapabilityBadges();
+    bindCoiButton();
 
-    const hasJspi = typeof WebAssembly !== "undefined" && typeof WebAssembly.Suspending === "function";
-    const setBadge = (id, text, ok) => {
-      const el = document.getElementById(id);
-      el.textContent = text;
-      el.className = "badge " + (ok ? "ok" : "warn");
-    };
-    setBadge("b-jspi", "JSPI: " + (hasJspi ? "対応 (OK)" : "非対応"), hasJspi);
-    setBadge("b-coi", "COI: " + (window.crossOriginIsolated ? "ON" : "OFF"), !!window.crossOriginIsolated);
-
-    const term = document.getElementById("term");
-    const statusEl = document.getElementById("status");
-    const traceList = document.getElementById("trace-list");
-    const cmdInput = document.getElementById("cmd-input");
-
-    const addTrace = ({ layer, title, detail }) => {
-      const item = document.createElement("div");
-      item.className = "trace-item " + (layer || "");
-      const time = new Date().toLocaleTimeString();
-      const heading = document.createElement("div");
-      heading.className = "trace-title";
-      heading.textContent = `[${time}] ${title}`;
-      const description = document.createElement("div");
-      description.className = "trace-detail";
-      description.textContent = detail;
-      item.append(heading, description);
-      traceList.prepend(item);
-    };
-
-    const start = async (distroName) => {
-      term.textContent = "";
-      traceList.innerHTML = "";
-      const filterOutput = createTerminalLogFilter();
-      try {
-        await bootRealLinux({
-          distroName,
-          memoryMiB: distroName === "alpine" ? 256 : 128,
-          moonHandlers: {
-            crc32Bytes: (u8) => demo_crc32_bytes(u8),
-            crc32Init: () => demo_crc32_init(),
-            crc32Update: (state, chunk) => demo_crc32_update(state, chunk),
-            crc32Finish: (state, total) => demo_crc32_finish(state, total),
-            rleBytes: (u8) => demo_rle_bytes(u8),
-            runWasmPod: () => demo_run_wasm_pod(),
-          },
-          onStatus: (s) => { statusEl.textContent = s; },
-          onTrace: addTrace,
-          onOutput: (chunk) => {
-            term.textContent += filterOutput(chunk);
-            term.scrollTop = term.scrollHeight;
-          },
+    const chips = document.querySelectorAll("#filters .chip");
+    const cards = document.querySelectorAll("#catalog-grid .card");
+    chips.forEach((chip) => {
+      chip.addEventListener("click", () => {
+        chips.forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        const filter = chip.dataset.filter;
+        cards.forEach((card) => {
+          const cats = (card.dataset.cats || "").split(/\s+/);
+          card.style.display = filter === "all" || cats.includes(filter) ? "" : "none";
         });
-      } catch (e) {
-        statusEl.textContent = "起動エラー";
-        term.textContent += `\n[ERROR] ${e.message}\n`;
-        addTrace({ layer: "host", title: "Boot Error", detail: e.message });
-      }
-    };
-
-    const sendCmd = (cmd) => {
-      if (!cmd.trim()) return;
-      if (!writeLinux(cmd)) {
-        term.textContent += `\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n`;
-      }
-    };
-
-    document.getElementById("btn-boot-base").addEventListener("click", () => start("none"));
-    document.getElementById("btn-boot-alpine").addEventListener("click", () => start("alpine"));
-    document.getElementById("btn-send").addEventListener("click", () => {
-      sendCmd(cmdInput.value);
-      cmdInput.value = "";
-    });
-    cmdInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { sendCmd(cmdInput.value); cmdInput.value = ""; }
-    });
-    document.querySelectorAll("button.cmd").forEach((btn) => {
-      btn.addEventListener("click", () => sendCmd(btn.dataset.cmd));
-    });
-    document.getElementById("btn-coi").addEventListener("click", async () => {
-      if ("serviceWorker" in navigator) {
-        await navigator.serviceWorker.register("./coi-serviceworker.js", { scope: "./" });
-        await navigator.serviceWorker.ready;
-        if (!navigator.serviceWorker.controller) {
-          await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error("COI setup timed out")), 5000);
-            const done = () => { clearTimeout(timer); resolve(); };
-            navigator.serviceWorker.addEventListener("controllerchange", done, { once: true });
-            if (navigator.serviceWorker.controller) done();
-          });
-        }
-        location.reload();
-      }
+      });
     });
   </script>
 </body>
