@@ -211,7 +211,7 @@
         <!-- Real Video Receiver Player (MSE <video> + fallback frame canvas) -->
         <div class="pane">
           <div class="pane-head">
-            <span>📺 実際の受信動画プレイヤー（VM2 → MSE <code>&lt;video&gt;</code>）</span>
+            <span id="player-title">📺 実際の受信動画プレイヤー（VM2 → MSE <code>&lt;video&gt;</code>）</span>
             <span class="badge warn" id="live-badge">OFF AIR</span>
           </div>
           <div class="pane-body">
@@ -687,8 +687,7 @@
       mseAppendQueue = [];
       sourceBuffer = null;
       if (transport.kind !== "mse") {
-        liveVideoEl.style.display = "none";
-        cvFallback.style.display = "block";
+        syncWebgpuVisibility();
         return Promise.resolve();
       }
       cvFallback.style.display = "none";
@@ -1300,7 +1299,24 @@
     const cvWebgpu = document.getElementById("cv-webgpu");
     const btnWebgpuFx = document.getElementById("btn-webgpu-fx");
     const bWebgpu = document.getElementById("b-webgpu");
-    let gpuState = { available: false, enabled: true, device: null, ctx: null, pipeline: null, sampler: null, uniformBuf: null, bindGroupLayout: null };
+    let gpuState = {
+      available: false,
+      enabled: true,
+      device: null,
+      ctx: null,
+      pipeline: null,
+      sampler: null,
+      uniformBuf: null,
+      bindGroupLayout: null,
+      pipeline2d: null,
+      bindGroupLayout2d: null,
+      fx2dAvailable: false,
+      frameTexture: null,
+      frameView: null,
+      frameBindGroup: null,
+      frameW: 0,
+      frameH: 0,
+    };
 
     const WGSL_VIDEO_FX = `
 struct Uniforms {
@@ -1374,21 +1390,39 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 }
 `;
 
+    // JPEG fallback frames arrive as canvas pixels rather than an MSE <video>,
+    // so reuse the same effect shader against a regular texture_2d binding.
+    const WGSL_VIDEO_FX_2D = WGSL_VIDEO_FX
+      .replace(
+        "@group(0) @binding(1) var videoTex: texture_external;",
+        "@group(0) @binding(1) var videoTex: texture_2d<f32>;",
+      )
+      .replaceAll("textureSampleBaseClampToEdge", "textureSample");
+
     function syncWebgpuVisibility() {
-      const useGpu = gpuState.available && gpuState.enabled && transport.kind === "mse";
-      if (transport.kind === "mse") {
+      const mse = transport.kind === "mse";
+      const useGpu = gpuState.available && gpuState.enabled;
+      cvWebgpu.style.display = useGpu ? "block" : "none";
+      if (mse) {
         cvFallback.style.display = "none";
-        cvWebgpu.style.display = useGpu ? "block" : "none";
         liveVideoEl.style.display = useGpu ? "none" : "block";
+      } else {
+        liveVideoEl.style.display = "none";
+        cvFallback.style.display = useGpu ? "none" : "block";
       }
-      if (transport.kind !== "mse") { cvWebgpu.style.display = liveVideoEl.style.display = "none"; cvFallback.style.display = "block"; }
-      btnWebgpuFx.disabled = !gpuState.available || transport.kind !== "mse";
+      // External-texture FX only exists for the MSE <video>; the JPEG path
+      // needs its own copy pipeline, so check that separately.
+      const fxAvailable = gpuState.available && (mse || gpuState.fx2dAvailable);
+      btnWebgpuFx.disabled = !fxAvailable;
       btnWebgpuFx.textContent = btnWebgpuFx.disabled
         ? "🎮 WebGPU: 非対応"
         : gpuState.enabled
           ? "🎮 WebGPU FX: ON"
           : "🎮 WebGPU FX: OFF";
-      btnWebgpuFx.className = "btn " + (gpuState.available && gpuState.enabled ? "purple" : "ghost");
+      btnWebgpuFx.className = "btn " + (fxAvailable && gpuState.enabled ? "purple" : "ghost");
+      document.getElementById("player-title").innerHTML = mse
+        ? "📺 実際の受信動画プレイヤー（VM2 → MSE <code>&lt;video&gt;</code>）"
+        : "📺 実際の受信動画プレイヤー（VM2 → JPEG フレーム）";
     }
 
     async function initWebGpu() {
@@ -1413,6 +1447,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
           fragment: { module, entryPoint: "fs_main", targets: [{ format }] },
           primitive: { topology: "triangle-list" },
         });
+        let pipeline2d = null;
+        try {
+          const module2d = device.createShaderModule({ code: WGSL_VIDEO_FX_2D });
+          pipeline2d = await device.createRenderPipelineAsync({
+            layout: "auto",
+            vertex: { module: module2d, entryPoint: "vs_main" },
+            fragment: { module: module2d, entryPoint: "fs_main", targets: [{ format }] },
+            primitive: { topology: "triangle-list" },
+          });
+        } catch (e) {
+          console.warn("WebGPU JPEG (texture_2d) FX pipeline unavailable", e);
+        }
         const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
         const uniformBuf = device.createBuffer({
           size: 16,
@@ -1427,11 +1473,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
           sampler,
           uniformBuf,
           bindGroupLayout: pipeline.getBindGroupLayout(0),
+          pipeline2d,
+          bindGroupLayout2d: pipeline2d ? pipeline2d.getBindGroupLayout(0) : null,
+          fx2dAvailable: !!pipeline2d,
+          frameTexture: null,
+          frameView: null,
+          frameBindGroup: null,
+          frameW: 0,
+          frameH: 0,
         };
         bWebgpu.textContent = "WebGPU: 対応 (WGSL)";
         bWebgpu.className = "badge ok";
         device.lost.then(() => {
           gpuState.available = false;
+          gpuState.frameTexture?.destroy();
+          gpuState.frameTexture = gpuState.frameView = gpuState.frameBindGroup = null;
           bWebgpu.textContent = "WebGPU: 接続終了";
           bWebgpu.className = "badge warn";
           syncWebgpuVisibility();
@@ -1451,9 +1507,41 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     initWebGpu();
 
     const uniformArr = new Float32Array(4);
+
+    // Recreate (only on size change) the texture that holds the decoded JPEG
+    // frame from the fallback canvas.
+    function ensureJpegFrameTexture(device, w, h) {
+      if (gpuState.frameTexture && gpuState.frameW === w && gpuState.frameH === h) return;
+      gpuState.frameTexture?.destroy();
+      const texture = device.createTexture({
+        size: [w, h],
+        format: "rgba8unorm",
+        usage: GPUTextureUsage.TEXTURE_BINDING
+          | GPUTextureUsage.COPY_DST
+          | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      gpuState.frameTexture = texture;
+      gpuState.frameView = texture.createView();
+      gpuState.frameW = w;
+      gpuState.frameH = h;
+      gpuState.frameBindGroup = device.createBindGroup({
+        layout: gpuState.bindGroupLayout2d,
+        entries: [
+          { binding: 0, resource: gpuState.sampler },
+          { binding: 1, resource: gpuState.frameView },
+          { binding: 2, resource: { buffer: gpuState.uniformBuf } },
+        ],
+      });
+    }
+
     function renderWebGpuVideo(t) {
-      if (!gpuState.available || !gpuState.enabled || transport.kind !== "mse") return;
-      if (!running || liveVideoEl.readyState < 2 || liveVideoEl.videoWidth === 0) return;
+      if (!gpuState.available || !gpuState.enabled) return;
+      const mse = transport.kind === "mse";
+      if (mse) {
+        if (!running || liveVideoEl.readyState < 2 || liveVideoEl.videoWidth === 0) return;
+      } else if (!gpuState.fx2dAvailable || state.rxCount === 0) {
+        return;
+      }
       state.glitchLevel = Math.max(0, state.glitchLevel - 0.035);
       const mosaic = net.bwMbps < 2.2 ? Math.min(1, (2.2 - net.bwMbps) / 2.0) : 0;
       const congestion = Math.min(1, Math.max(0, (routerQueue.length - 3) / 8));
@@ -1462,18 +1550,33 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
       uniformArr[2] = mosaic;
       uniformArr[3] = congestion;
 
-      const { device, ctx, pipeline, sampler, uniformBuf, bindGroupLayout } = gpuState;
+      const { device, ctx, sampler, uniformBuf } = gpuState;
       device.queue.writeBuffer(uniformBuf, 0, uniformArr);
       try {
-        const externalTex = device.importExternalTexture({ source: liveVideoEl });
-        const bindGroup = device.createBindGroup({
-          layout: bindGroupLayout,
-          entries: [
-            { binding: 0, resource: sampler },
-            { binding: 1, resource: externalTex },
-            { binding: 2, resource: { buffer: uniformBuf } },
-          ],
-        });
+        let pipeline, bindGroup;
+        if (mse) {
+          const externalTex = device.importExternalTexture({ source: liveVideoEl });
+          pipeline = gpuState.pipeline;
+          bindGroup = device.createBindGroup({
+            layout: gpuState.bindGroupLayout,
+            entries: [
+              { binding: 0, resource: sampler },
+              { binding: 1, resource: externalTex },
+              { binding: 2, resource: { buffer: uniformBuf } },
+            ],
+          });
+        } else {
+          const w = cvFallback.width;
+          const h = cvFallback.height;
+          ensureJpegFrameTexture(device, w, h);
+          device.queue.copyExternalImageToTexture(
+            { source: cvFallback },
+            { texture: gpuState.frameTexture },
+            { width: w, height: h },
+          );
+          pipeline = gpuState.pipeline2d;
+          bindGroup = gpuState.frameBindGroup;
+        }
         const encoder = device.createCommandEncoder();
         const pass = encoder.beginRenderPass({
           colorAttachments: [{

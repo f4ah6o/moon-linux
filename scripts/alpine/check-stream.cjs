@@ -87,7 +87,11 @@ async function check() {
     await page.click('#btn-boot-2vm');
     await page.waitForFunction(() => {
       const c = document.querySelector('#cv-fallback');
-      return Number(document.querySelector('#kpi-rx').textContent) > 1 && c.checkVisibility()
+      // With WebGPU FX enabled the fallback canvas is copied into #cv-webgpu
+      // and hidden, so accept either visible output surface. The 2D canvas
+      // keeps its pixels even while hidden.
+      const shown = c.checkVisibility() || document.querySelector('#cv-webgpu').checkVisibility();
+      return Number(document.querySelector('#kpi-rx').textContent) > 1 && shown
         && c.getContext('2d').getImageData(0, 0, 16, 16).data.some((v, i) => i % 4 !== 3 && v > 0);
     }, null, { timeout: 45000 });
     console.log('JPEG fallback received and displayed frames');
