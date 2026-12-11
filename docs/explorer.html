@@ -95,7 +95,8 @@
   </main>
 
   <script type="module">
-    import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
+    import { bootRealLinux } from "./unkernel-bridge.mjs";
+    import { runExplorerPreset } from "./explorer-preset.mjs";
     import { createTerminalLogFilter } from "./terminal-log.mjs";
     import {
       bindBoot, initCapabilityBadges,
@@ -111,27 +112,27 @@
       {
         title: "📦 /bin のサイズ Top 10",
         desc: "実行ファイル・シンボリックリンクのサイズ上位を SQL で抽出",
-        cmd: 'ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"',
+        cmd: 'ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --json --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"',
       },
       {
         title: "👥 /etc/passwd シェル分布",
         desc: "ログインシェル別のユーザー数と最小/最大 UID を集計",
-        cmd: 'cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) AS users, MIN(uid) AS min_uid, MAX(uid) AS max_uid FROM stdin GROUP BY shell ORDER BY users DESC"',
+        cmd: 'cat /etc/passwd | moon-sql --json --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) AS users, MIN(uid) AS min_uid, MAX(uid) AS max_uid FROM stdin GROUP BY shell ORDER BY users DESC"',
       },
       {
         title: "🗂️ /etc 直下のサイズ Top 12",
         desc: "ディレクトリを除いた項目をサイズの降順に表示",
-        cmd: 'ls -la /etc | awk "NR>1 && !/^d/ {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 12"',
+        cmd: 'ls -la /etc | awk "NR>1 && !/^d/ {print \\$5 \\"\\t\\" \\$9}" | moon-sql --json --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 12"',
       },
       {
         title: "🧠 /proc/meminfo 上位メトリクス",
         desc: "Linux カーネルのメモリ統計を数値ソートで可視化",
-        cmd: 'cat /proc/meminfo | moon-sql -c metric,kb,unit "SELECT metric, kb FROM stdin WHERE kb > 0 ORDER BY kb DESC LIMIT 12"',
+        cmd: 'cat /proc/meminfo | moon-sql --json -c metric,kb,unit "SELECT metric, kb FROM stdin WHERE kb > 0 ORDER BY kb DESC LIMIT 12"',
       },
       {
         title: "⚙️ 実行中プロセス一覧（ps）",
         desc: "現在のプロセスを PID 昇順でテーブル表示",
-        cmd: 'ps | moon-sql --header -c pid,user,vsz,stat,cmd "SELECT pid, user, stat, cmd FROM stdin ORDER BY pid ASC"',
+        cmd: 'ps | moon-sql --json --header -c pid,user,vsz,stat,cmd "SELECT pid, user, stat, cmd FROM stdin ORDER BY pid ASC"',
       },
     ];
 
@@ -142,6 +143,8 @@
     const statusEl = document.getElementById("status");
     const sqlMeta = document.getElementById("sql-meta");
     const sqlTable = document.getElementById("sql-table");
+    const bootButton = document.getElementById("btn-boot");
+    let vm;
     const setPresetEnabled = (enabled) => {
       for (const btn of presetGrid.querySelectorAll("button")) btn.disabled = !enabled;
     };
@@ -151,19 +154,29 @@
       btn.className = "preset-btn";
       btn.disabled = true;
       btn.innerHTML = `<strong>${p.title}</strong><small>${p.desc}</small>`;
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         activeLabel.textContent = p.title;
         cmdBanner.textContent = "$ " + p.cmd;
-        if (writeLinux(p.cmd)) {
-          sqlMeta.textContent = "実行中…";
-          sqlTable.textContent = "ゲストから SQL の結果を待っています。";
-        } else {
-          sqlMeta.textContent = "未起動";
-          sqlTable.textContent = "Linux を起動し直してください。";
-          setPresetEnabled(false);
-          term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
+        setPresetEnabled(false);
+        bootButton.disabled = true;
+        sqlMeta.textContent = "実行中…";
+        sqlTable.textContent = "ゲストから SQL の結果を待っています。";
+        term.textContent += `\n$ ${p.cmd}\n`;
+        try {
+          const { result, ms } = await runExplorerPreset(vm, p.cmd);
+          renderSqlTable(sqlTable, null, { result });
+          sqlMeta.textContent = `結果 ${result.rows.length} 行（ゲスト実行全体 ${ms.toFixed(0)} ms）`;
+          term.textContent += `[exit 0] ${result.rows.length} 行\n`;
+        } catch (err) {
+          sqlMeta.textContent = "実行失敗";
+          sqlTable.textContent = err.message;
+          term.textContent += `[ERROR] ${err.message}\n`;
+        } finally {
+          term.scrollTop = term.scrollHeight;
+          setPresetEnabled(true);
+          bootButton.disabled = false;
         }
       });
       presetGrid.append(btn);
@@ -180,12 +193,11 @@
       const filterOutput = createTerminalLogFilter();
       try {
         const moonHandlers = await loadMoonHandlers();
-        await bootRealLinux({
+        vm = await bootRealLinux({
           distroName: "none",
           memoryMiB: 128,
           moonHandlers,
           onStatus: (s) => { statusEl.textContent = s; },
-          onSqlResult: (payload) => renderSqlTable(sqlTable, sqlMeta, payload),
           onOutput: (chunk) => {
             term.textContent += filterOutput(chunk);
             term.scrollTop = term.scrollHeight;

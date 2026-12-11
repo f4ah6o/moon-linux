@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import test from "node:test";
 import { bootRealLinux, isLinuxBooted, writeDropFile, writeLinux } from "../../docs/unkernel-bridge.mjs";
 import { loadMoonHandlers } from "../../docs/demos-common.mjs";
+import { runExplorerPreset } from "../../docs/explorer-preset.mjs";
 
 test("real guest reads initial and live drop files and propagates moon-sql exit status", async (t) => {
   // Only swap the platform adapter: the kernel, 9P filesystem, vsock command
@@ -37,13 +38,16 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
     assert.equal(writeDropFile("late.txt", "x"), false);
   });
   assert.ok(isLinuxBooted());
-  // The preset buttons write to the interactive console, not vm.exec's shell.
+  // Keep coverage of the interactive shell used by the terminal demos.
   assert.ok(writeLinux('ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"'));
   const timer = setTimeout(() => interactive.reject(new Error(terminal.slice(-2000))), 10000);
   const preset = await interactive.promise.finally(() => clearTimeout(timer));
   assert.equal(preset.result.ok, true);
   assert.ok(preset.inputRows >= 10);
   assert.equal(preset.result.rows.length, 10);
+  const explorer = await runExplorerPreset(vm, `ls -la /bin | awk 'NR>1 {print $5 "\\t" $9}' | moon-sql --json --tsv -c bytes,name 'SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10'`);
+  assert.equal(explorer.result.rows.length, 10);
+  await assert.rejects(runExplorerPreset(vm, 'missing-moon-sql'), /not found.*exit 127/s);
   assert.ok(writeDropFile("more.csv", "7\n"));
   assert.ok(writeLinux("cat /mnt/drop/sales.csv /mnt/drop/more.csv"));
   const readTimer = setTimeout(() => dropRead.reject(new Error(terminal.slice(-2000))), 10000);
