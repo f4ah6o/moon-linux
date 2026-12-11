@@ -97,6 +97,7 @@
   <script type="module">
     import { bootRealLinux } from "./unkernel-bridge.mjs";
     import { runExplorerPreset } from "./explorer-preset.mjs";
+    import { binTop, processes } from "./explorer-queries.mjs";
     import { createTerminalLogFilter } from "./terminal-log.mjs";
     import {
       bindBoot, initCapabilityBadges,
@@ -111,8 +112,8 @@
     const PRESETS = [
       {
         title: "📦 /bin のサイズ Top 10",
-        desc: "実行ファイル・シンボリックリンクのサイズ上位を SQL で抽出",
-        cmd: 'ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --json --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"',
+        desc: "通常ファイルとリンクをバイト数順に表示。リンクは参照先名の長さで、同サイズは名前順です。",
+        cmd: binTop,
       },
       {
         title: "👥 /etc/passwd シェル分布",
@@ -132,7 +133,7 @@
       {
         title: "⚙️ 実行中プロセス一覧（ps）",
         desc: "現在のプロセスを PID 昇順でテーブル表示",
-        cmd: 'ps | moon-sql --json --header -c pid,user,vsz,stat,cmd "SELECT pid, user, stat, cmd FROM stdin ORDER BY pid ASC"',
+        cmd: processes,
       },
     ];
 

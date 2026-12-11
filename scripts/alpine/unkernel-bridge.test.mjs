@@ -5,6 +5,7 @@ import test from "node:test";
 import { bootRealLinux, isLinuxBooted, writeDropFile, writeLinux } from "../../docs/unkernel-bridge.mjs";
 import { loadMoonHandlers } from "../../docs/demos-common.mjs";
 import { runExplorerPreset } from "../../docs/explorer-preset.mjs";
+import { binTop, processes } from "../../docs/explorer-queries.mjs";
 
 test("real guest reads initial and live drop files and propagates moon-sql exit status", async (t) => {
   // Only swap the platform adapter: the kernel, 9P filesystem, vsock command
@@ -45,8 +46,18 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
   assert.equal(preset.result.ok, true);
   assert.ok(preset.inputRows >= 10);
   assert.equal(preset.result.rows.length, 10);
-  const explorer = await runExplorerPreset(vm, `ls -la /bin | awk 'NR>1 {print $5 "\\t" $9}' | moon-sql --json --tsv -c bytes,name 'SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10'`);
-  assert.equal(explorer.result.rows.length, 10);
+  const { result: listing } = await runExplorerPreset(vm, binTop);
+  assert.deepEqual(listing.columns, ['name', 'kind', 'bytes']);
+  assert.equal(listing.rows.length, 10);
+  assert.deepEqual(listing.rows[0].slice(0, 2), ['busybox', 'regular file']);
+  assert.ok(Number(listing.rows[0][2]) > 7);
+  const links = listing.rows.slice(1);
+  assert.ok(links.every(([name, kind, size]) => !['.', '..'].includes(name) && kind === 'symbolic link' && Number(size) === 7));
+  assert.deepEqual(links.map(([name]) => name), links.map(([name]) => name).sort());
+  const { result: ps } = await runExplorerPreset(vm, processes);
+  assert.equal(Number(ps.rows[0][0]), 1);
+  assert.match(ps.rows[0][2], /^[A-Z]/);
+  assert.match(ps.rows[0][3], /busybox init/);
   await assert.rejects(runExplorerPreset(vm, 'missing-moon-sql'), /not found.*exit 127/s);
   assert.ok(writeDropFile("more.csv", "7\n"));
   assert.ok(writeLinux("cat /mnt/drop/sales.csv /mnt/drop/more.csv"));
