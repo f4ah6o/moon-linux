@@ -32,13 +32,27 @@
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
-    .stage-grid {
+    .dual-video-grid {
       display: grid;
-      grid-template-columns: 1.15fr 1fr;
+      grid-template-columns: 1fr 1fr;
       gap: 1rem;
       align-items: start;
     }
-    @media (max-width: 960px) { .stage-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) { .dual-video-grid { grid-template-columns: 1fr; } }
+    .pipe-wrap {
+      background: #04070d;
+      border: 1px solid #1e2d45;
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      aspect-ratio: 960 / 260;
+    }
+    .pipe-wrap canvas.stage {
+      height: 100%;
+      object-fit: contain;
+    }
+    .hud-pill.tx { background: rgba(14, 116, 144, 0.88); border-color: #38bdf8; font-weight: 700; }
+    .hud-pill.delay { background: rgba(120, 53, 15, 0.88); border-color: #fbbf24; color: #fef3c7; font-weight: 700; }
 
     .canvas-wrap {
       background: #04070d;
@@ -68,6 +82,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
+      flex-wrap: wrap;
     }
     .hud-pill {
       background: rgba(5, 9, 16, 0.78);
@@ -77,6 +92,7 @@
       font-family: var(--mono);
       font-size: 0.72rem;
       color: #eef4fc;
+      white-space: nowrap;
     }
     .hud-pill.live { background: rgba(220, 38, 38, 0.88); border-color: #f87171; font-weight: 700; }
     .rebuf-overlay {
@@ -205,23 +221,52 @@
       <button class="tab-btn" data-tab="tab-stats">📊 Tab 2: duckdb.mbt SQL 統計 &amp; 2台 Linux コンソール</button>
     </div>
 
-    <!-- TAB 1: Real Live Video Player & Comical Packet Clog Visualizer -->
+    <!-- TAB 1: Dual Real-Time Video (TX vs Delayed RX) & Comical Packet Clog Visualizer -->
     <section class="tab-panel active" id="tab-live">
-      <div class="stage-grid">
-        <!-- Real Video Receiver Player (MSE <video> + fallback frame canvas) -->
+      <div class="dual-video-grid">
+        <!-- Left: Live Sending Video (Source, 0 ms delay) -->
         <div class="pane">
           <div class="pane-head">
-            <span id="player-title">📺 実際の受信動画プレイヤー（VM2 → MSE <code>&lt;video&gt;</code>）</span>
-            <span class="badge warn" id="live-badge">OFF AIR</span>
+            <span>📡 配信中の映像（送信側・リアルタイム 0 ms）</span>
+            <span class="badge blue" id="tx-badge">TX 待機中</span>
           </div>
           <div class="pane-body">
             <div class="source-bar">
               <span style="font-size:.76rem;color:var(--muted);">配信ソース:</span>
-              <button class="btn blue" id="btn-src-studio">🎬 内蔵スタジオ生放送</button>
-              <button class="btn ghost" id="btn-src-cam">📹 Webカメラ</button>
-              <button class="btn ghost" id="btn-src-file">📁 ローカル動画 (.mp4/.webm)</button>
+              <button class="btn blue" id="btn-src-studio">🎬 内蔵スタジオ</button>
+              <button class="btn ghost" id="btn-src-cam">📹 カメラ</button>
+              <button class="btn ghost" id="btn-src-file">📁 ローカル動画</button>
               <input type="file" id="video-file-input" accept="video/*" style="display:none;" />
-              <button class="btn purple" id="btn-webgpu-fx" style="margin-left:auto;">🎮 WebGPU FX: 確認中</button>
+            </div>
+
+            <div class="canvas-wrap" id="tx-stage">
+              <canvas class="stage" id="cv-source" width="640" height="360"></canvas>
+              <div class="video-overlay">
+                <div class="video-hud-top">
+                  <span class="hud-pill tx" id="hud-tx-mode">● TX SOURCE (0 ms)</span>
+                  <span class="hud-pill" id="hud-tx-clock">00:00:00.000</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sql-meta" style="margin-top:.55rem;margin-bottom:0;">
+              <span id="tx-meta">送信元: 内蔵スタジオ (24fps エンコード)</span>
+              <span id="tx-count-meta">送信済みチャンク: #0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Received Video Player (with real network + buffer delay) -->
+        <div class="pane">
+          <div class="pane-head">
+            <span id="player-title">📺 受信した映像（視聴側・実遅延込み）</span>
+            <span class="badge warn" id="live-badge">OFF AIR</span>
+          </div>
+          <div class="pane-body">
+            <div class="source-bar">
+              <button class="btn purple" id="btn-webgpu-fx">🎮 WebGPU FX: 確認中</button>
+              <button class="btn ghost" id="btn-sync-live" title="蓄積したMSEバッファを最新ライブ端へ追従">⏩ ライブ端へ追従</button>
+              <span class="badge warn" id="delay-badge" style="margin-left:auto;">実測遅延: —</span>
             </div>
 
             <div class="canvas-wrap" id="player-stage">
@@ -231,6 +276,7 @@
               <div class="video-overlay">
                 <div class="video-hud-top">
                   <span class="hud-pill live" id="hud-mode">● OFF AIR</span>
+                  <span class="hud-pill delay" id="hud-e2e">遅延 +0 ms</span>
                   <span class="hud-pill" id="hud-stats">SEQ #0 · 0 KB · RTT 0ms</span>
                 </div>
               </div>
@@ -246,21 +292,21 @@
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Comical Packet Pipe Clog Visualizer -->
-        <div class="pane">
-          <div class="pane-head">
-            <span>🚰 パケット詰まり可視化（VM1 🐧 → 土管ルーター → VM2 🦆）</span>
-            <span class="badge ok" id="clog-badge">キュー: 0</span>
+      <!-- Comical Packet Pipe Clog Visualizer (aligned Left TX -> Right RX) -->
+      <div class="pane" style="margin-top:1rem;">
+        <div class="pane-head">
+          <span>🚰 パケット詰まり可視化（左: VM1 配信 🐧 → 土管ルーター → 右: VM2 受信 🦆）</span>
+          <span class="badge ok" id="clog-badge">キュー: 0</span>
+        </div>
+        <div class="pane-body">
+          <div class="pipe-wrap">
+            <canvas class="stage" id="cv-pipe" width="960" height="260"></canvas>
           </div>
-          <div class="pane-body">
-            <div class="canvas-wrap">
-              <canvas class="stage" id="cv-pipe" width="640" height="360"></canvas>
-            </div>
-            <div class="sql-meta" style="margin-top:.55rem;margin-bottom:0;">
-              <span id="pipe-meta">土管の太さ: 8.0 Mbps | 滞留: 0 pkt | ドロップ: 0</span>
-              <span id="vm-pids">VM1 TX / VM2 RX</span>
-            </div>
+          <div class="sql-meta" style="margin-top:.55rem;margin-bottom:0;">
+            <span id="pipe-meta">土管の太さ: 8.0 Mbps | 滞留: 0 pkt | ドロップ: 0</span>
+            <span id="vm-pids">VM1 TX / VM2 RX</span>
           </div>
         </div>
       </div>
@@ -373,8 +419,7 @@
     </section>
   </main>
 
-  <!-- Hidden studio encoder canvas & optional local video source element -->
-  <canvas id="cv-source" width="640" height="360" style="display:none;"></canvas>
+  <!-- Optional local video source element (the studio canvas is in the TX pane) -->
   <video id="src-video" muted loop playsinline style="display:none;"></video>
 
   <script type="module">
@@ -469,6 +514,14 @@
     const ctxFallback = cvFallback.getContext("2d");
 
     function updateSourceButtons() {
+      const txMeta = document.getElementById("tx-meta");
+      if (txMeta) {
+        txMeta.textContent = sourceMode === "cam"
+          ? "送信元: Webカメラ (24fps エンコード)"
+          : sourceMode === "file"
+            ? "送信元: ローカル動画ファイル (24fps エンコード)"
+            : "送信元: 内蔵スタジオ (24fps エンコード)";
+      }
       document.getElementById("btn-src-studio").className = "btn " + (sourceMode === "studio" ? "blue" : "ghost");
       document.getElementById("btn-src-cam").className = "btn " + (sourceMode === "cam" ? "blue" : "ghost");
       document.getElementById("btn-src-file").className = "btn " + (sourceMode === "file" ? "blue" : "ghost");
@@ -532,7 +585,10 @@
         ctxSrc.fillRect(14, H - 36, 265, 24);
         ctxSrc.fillStyle = "#34d399";
         ctxSrc.font = "bold 13px monospace";
-        ctxSrc.fillText(`VM1 SRC ${new Date().toISOString().slice(11, 22)} #${sourceFrameCount++}`, 22, H - 19);
+        const nowIso = new Date().toISOString().slice(11, 23);
+        ctxSrc.fillText(`TX ${nowIso} #${sourceFrameCount++}`, 22, H - 19);
+        const clkEl = document.getElementById("hud-tx-clock");
+        if (clkEl) clkEl.textContent = nowIso;
         return;
       }
 
@@ -584,7 +640,10 @@
       g.fillStyle = "#34d399";
       g.textAlign = "left";
       g.font = "bold 13px monospace";
-      g.fillText(`BROWSER ENCODER | ${new Date().toISOString().slice(11, 22)} | FRAME #${sourceFrameCount++}`, 16, H - 13);
+      const nowIso = new Date().toISOString().slice(11, 23);
+      g.fillText(`TX ${nowIso} | FRAME #${sourceFrameCount++}`, 16, H - 13);
+      const clkEl = document.getElementById("hud-tx-clock");
+      if (clkEl) clkEl.textContent = nowIso;
     }
 
     // --- Real Video Encoder + MSE Receiver State ---
@@ -873,7 +932,11 @@
       btnBoot.disabled = false;
       btnStop.disabled = true;
       document.getElementById("live-badge").textContent = "OFF AIR";
+      document.getElementById("tx-badge").textContent = "TX 待機中";
       document.getElementById("live-badge").className = "badge warn";
+      document.getElementById("hud-e2e").textContent = "遅延 +0 ms";
+      document.getElementById("delay-badge").textContent = "実測遅延: —";
+      document.getElementById("delay-badge").className = "badge warn";
       document.getElementById("hud-mode").textContent = "● OFF AIR";
       document.getElementById("vm1-state").textContent = "停止";
       document.getElementById("vm2-state").textContent = "停止";
@@ -881,6 +944,13 @@
       btnBoot.disabled = stopped.some((r) => r.status === "rejected");
     }
     btnStop.addEventListener("click", stopAll);
+    document.getElementById("btn-sync-live").addEventListener("click", () => {
+      if (transport.kind === "mse" && liveVideoEl.buffered && liveVideoEl.buffered.length > 0) {
+        const end = liveVideoEl.buffered.end(liveVideoEl.buffered.length - 1);
+        liveVideoEl.currentTime = Math.max(0, end - 0.12);
+        liveVideoEl.play().catch(() => {});
+      }
+    });
 
     btnBoot.addEventListener("click", async () => {
       const current = ++generation;
@@ -897,7 +967,7 @@
       droppedAnims.length = 0;
       tokenBytes = 64000;
       for (const [id, value] of Object.entries({
-        'kpi-tx': '0', 'kpi-rx': '0', 'kpi-mb': '0.0 MB', 'crc-meta': '実動画バイト moon-crc32 検証: 0 pkt', 'hud-stats': 'SEQ #0 · 0 KB · RTT 0ms', 'player-meta': '受信待ち', 'kpi-loss': '0.0 %',
+        'kpi-tx': '0', 'kpi-rx': '0', 'kpi-mb': '0.0 MB', 'crc-meta': '実動画バイト moon-crc32 検証: 0 pkt', 'hud-stats': 'SEQ #0 · 0 KB · RTT 0ms', 'hud-e2e': '遅延 +0 ms', 'delay-badge': '実測遅延: —', 'tx-count-meta': '送信済みチャンク: #0', 'player-meta': '受信待ち', 'kpi-loss': '0.0 %',
         'kpi-rtt': '0 ms', 'kpi-max-rtt': '0 ms', 'sql-engine-ms': 'SQL: —',
         'sql-meta': '受信待ち', 'sql-table': '配信開始後に SQL 結果が表示されます。',
       })) document.getElementById(id).textContent = value;
@@ -958,11 +1028,13 @@
                 }
 
                 const jitter = Math.random() * net.jitterMs;
+                document.getElementById("tx-count-meta").textContent = `送信済みチャンク: #${seq} (${(item.bytes.byteLength / 1024).toFixed(1)} KB)`;
                 routerQueue.push({
                   seq,
                   bytes: item.bytes,
                   isInit: item.isInit,
                   crc,
+                  createdAt: item.createdAt,
                   sentAt: performance.now(),
                   targetDelayMs: item.isInit ? 20 : net.rttMs + jitter,
                   jitterMs: jitter,
@@ -1038,10 +1110,17 @@
                   dropped: 0,
                 });
 
+                const e2eMs = Math.max(rttMs, Math.round(performance.now() - (pkt.createdAt || pkt.sentAt)) + (transport.kind === "mse" ? state.bufferMs : 0));
+                document.getElementById("hud-e2e").textContent = `遅延 +${e2eMs} ms`;
+                const delayBadge = document.getElementById("delay-badge");
+                if (delayBadge) {
+                  delayBadge.textContent = `実測遅延: +${e2eMs} ms`;
+                  delayBadge.className = "badge " + (e2eMs > 700 ? "warn" : "ok");
+                }
                 document.getElementById("hud-stats").textContent =
                   `SEQ #${pkt.seq} · ${(pkt.bytes.byteLength / 1024).toFixed(1)} KB · RTT ${rttMs}ms`;
                 document.getElementById("player-meta").textContent =
-                  `配信方式: ${transport.kind === "mse" ? "Real MSE <video>" : "Real JPEG Frames"} | バッファ: ${state.bufferMs} ms | 受信: #${pkt.seq}`;
+                  `配信方式: ${transport.kind === "mse" ? "Real MSE <video>" : "Real JPEG Frames"} | バッファ: ${Math.round(state.bufferMs)} ms | 受信: #${pkt.seq}`;
                 document.getElementById("crc-meta").textContent =
                   `実動画バイト moon-crc32 検証済: ${state.crcOkCount} pkt (${crcOk ? "OK" : "ERR"})`;
 
@@ -1064,7 +1143,8 @@
         btnStop.disabled = false;
         document.getElementById("vm1-state").textContent = "稼働中 (Linux 7.x)";
         document.getElementById("vm2-state").textContent = "稼働中 (Linux 7.x)";
-        document.getElementById("live-badge").textContent = "🔴 ON AIR (実動画)";
+        document.getElementById("live-badge").textContent = "🔴 RX 受信中 (実遅延)";
+        document.getElementById("tx-badge").textContent = "🔵 TX 配信中 (0 ms)";
         document.getElementById("live-badge").className = "badge ok";
         document.getElementById("hud-mode").textContent =
           transport.kind === "mse" ? "● LIVE · Real MSE" : "● LIVE · Real Frames";
@@ -1246,7 +1326,7 @@
       g.font = "34px system-ui, sans-serif"; g.fillText("🦆", W - 66, cy - 12);
       g.fillStyle = "#eef4fc"; g.font = "bold 12px monospace"; g.fillText("VM2 Client", W - 66, cy + 16);
       g.fillStyle = "#34d399"; g.font = "11px monospace"; g.fillText(`RX: ${state.rxCount}`, W - 66, cy + 36);
-      g.fillStyle = "#fbbf24"; g.fillText(`BUF ${state.bufferMs}ms`, W - 66, cy + 54);
+      g.fillStyle = "#fbbf24"; g.fillText(`BUF ${Math.round(state.bufferMs)}ms`, W - 66, cy + 54);
 
       document.getElementById("clog-badge").textContent = `キュー: ${routerQueue.length} pkt`;
       document.getElementById("clog-badge").className = "badge " + (clogged ? "warn" : "ok");
@@ -1414,6 +1494,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
       // needs its own copy pipeline, so check that separately.
       const fxAvailable = gpuState.available && (mse || gpuState.fx2dAvailable);
       btnWebgpuFx.disabled = !fxAvailable;
+      document.getElementById("btn-sync-live").disabled = !mse;
       btnWebgpuFx.textContent = btnWebgpuFx.disabled
         ? "🎮 WebGPU: 非対応"
         : gpuState.enabled
@@ -1421,8 +1502,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
           : "🎮 WebGPU FX: OFF";
       btnWebgpuFx.className = "btn " + (fxAvailable && gpuState.enabled ? "purple" : "ghost");
       document.getElementById("player-title").innerHTML = mse
-        ? "📺 実際の受信動画プレイヤー（VM2 → MSE <code>&lt;video&gt;</code>）"
-        : "📺 実際の受信動画プレイヤー（VM2 → JPEG フレーム）";
+        ? "📺 受信した映像（視聴側・実遅延込み / MSE <code>&lt;video&gt;</code>）"
+        : "📺 受信した映像（視聴側・実遅延込み / JPEG フレーム）";
     }
 
     async function initWebGpu() {
