@@ -15,6 +15,7 @@ const wlandClientUrl = new URL("../vendor/wland/dist/client.mjs", import.meta.ur
 const wlandAotDir = new URL("../vendor/wasm2moon-wland/", import.meta.url);
 
 let wlandModulePromise = null;
+let wlandClientPromise = null;
 
 function loadWasm2MoonWland() {
   if (!wlandModulePromise) {
@@ -24,6 +25,14 @@ function loadWasm2MoonWland() {
     });
   }
   return wlandModulePromise;
+}
+
+export function preloadWasm2MoonWland() {
+  wlandClientPromise ??= import(wlandClientUrl.href).catch((err) => {
+    wlandClientPromise = null;
+    throw err;
+  });
+  return Promise.all([wlandClientPromise, loadWasm2MoonWland()]);
 }
 
 export const sessionEnv = {
@@ -93,21 +102,22 @@ function kwshmSource(shm) {
 export function attachDesktop(vm, container, onWindowShown, log, options = {}) {
   if (!vm.vsock || !vm.shm) throw new Error("the kernel has no vsock or kwshm");
   const listener = vm.vsock.listen(WAYLAND_PORT);
+  const wlandAssets = preloadWasm2MoonWland();
   return (async () => {
     const first = await listener.accept();
     if (!first) return;
+    log(`Wayland relay connected to host compositor (vsock:${WAYLAND_PORT})`);
     const initial = first;
     async function* connections() {
       yield initial;
       for (let next = await listener.accept(); next; next = await listener.accept()) yield next;
     }
     const link = Object.assign(connections(), { close: () => listener.close() });
-    const [wland, wlandMod] = await Promise.all([
-      import(wlandClientUrl.href),
-      loadWasm2MoonWland(),
-    ]);
+    const [wland, wlandMod] = await wlandAssets;
+    log("Initializing wasm2moon wland compositor...");
     const maximized = new WeakSet();
     let shown = false;
+    let lastWindowCount = -1;
     let desktop = null;
     const { visible, ...displayOptions } = options;
     desktop = await wland.createWland({
@@ -125,16 +135,22 @@ export function attachDesktop(vm, container, onWindowShown, log, options = {}) {
             w.setVisible(visible?.() ?? true);
           }
         }
-        const any = Boolean(desktop?.windows().length);
+        const count = desktop?.windows().length ?? 0;
+        if (count !== lastWindowCount) {
+          lastWindowCount = count;
+          log(`Wayland windows: ${count}`);
+        }
+        const any = count > 0;
         if (any && !shown) onWindowShown();
         shown = any;
       },
       onEvent(e) {
-        if (e.type === "error") log(`wland: ${e.detail}`);
+        if (e.type === "error") log(`wland error: ${e.detail}`);
+        if (e.type === "disconnect") log(`wland disconnected${e.detail ? `: ${e.detail}` : ""}`);
         if (e.type === "log" && /^(webgl probe|headless browser)/.test(e.line)) log(e.line);
       },
     });
     log(`Desktop presentation: ${desktop.view.webgl ? "WebGL" : "Canvas 2D"} (wland via wasm2moon Sync Split-ESM, zero .wasm)`);
     return desktop;
-  })().catch((err) => log(`the compositor did not start: ${err?.message ?? err}`));
+  })().catch((err) => log(`the compositor did not start: ${err?.stack || err?.message || err}`));
 }

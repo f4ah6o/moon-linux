@@ -212,3 +212,14 @@ test("fetch-nar avoids iOS Web Worker crashes with in-thread fzstd fallback and 
   assert.match(fetchNarSrc, /workerCrashed:\s*true/);
   assert.match(fetchNarSrc, /e\?\.message \|\| e\?\.type \|\| "worker error"/);
 });
+
+test("gui preloads wasm2moon-wland and vm-main logs boot-watch progress and wlandr.log", async () => {
+  const guiSrc = await readFile(new URL("../../docs/sidebyside/gui.mjs", import.meta.url), "utf8");
+  const vmMain = await readFile(new URL("../../docs/sidebyside/vm-main.mjs", import.meta.url), "utf8");
+
+  assert.match(guiSrc, /const wlandAssets = preloadWasm2MoonWland\(\);/);
+  assert.match(guiSrc, /Wayland relay connected to host compositor/);
+  assert.match(guiSrc, /Wayland windows:/);
+  assert.match(vmMain, /\[boot-watch\]/);
+  assert.match(vmMain, /\/run\/user\/0\/wlandr\.log/);
+});

@@ -322,19 +322,26 @@ async function main() {
     target && ["http:", "https:"].includes(target.protocol)
       ? booted.exec("/bin/sh", ["-c", 'wget -q --spider -T 20 "$1"', "sh", `${target.origin}/`]).catch(() => {})
       : Promise.resolve();
-  booted.exited.then(({ kind, reason, error }) => fail(`The VM stopped: ${kind}${reason ? ` (${reason})` : ""}`, error));
+  booted.exited.then(({ kind, reason, error }) => {
+    stopBootWatch();
+    fail(`The VM stopped: ${kind}${reason ? ` (${reason})` : ""}`, error);
+  });
   progress(10);
 
   step("Mounting /nix/store from cache.nixos.org");
   await run(booted, "mkdir -p /nix/store", "mkdir /nix/store");
   await booted.mount("/nix/store", store, { readOnly: true, requestTimeout: 0 });
 
+  let firstWindowShown = false;
+  let stopBootWatch = () => {};
   const desktop = document.getElementById("desktop");
   desktop.classList.toggle("phone", mobile);
   const desktopReady = attachDesktop(
     booted,
     desktop,
     () => {
+      firstWindowShown = true;
+      stopBootWatch();
       progress(100);
       step(`${browser.label} is up`);
       parent.postMessage({ type: "ready", browser: browser.id }, location.origin);
@@ -407,6 +414,61 @@ kill -s KILL -- -${proc.pid}`,
   progress(20);
   step(`Starting ${browser.label}; packages download lazily from cache.nixos.org`);
   await start(now.url, now.mobile);
+
+  let lastRelayLog = "";
+  let bootWatchProbing = false;
+  const bootWatchTimer = setInterval(async () => {
+    if (firstWindowShown || bootEl.classList.contains("error")) {
+      stopBootWatch();
+      return;
+    }
+    if (bootWatchProbing) return;
+    bootWatchProbing = true;
+    try {
+      const pid = current?.pid;
+      const probe = await booted.exec("/bin/sh", [
+        "-c",
+        `if [ -n "$1" ] && [ -r "/proc/$1/stat" ]; then
+          read -r _ _ st _ _ _ _ _ _ _ _ _ _ ut kt _ < "/proc/$1/stat"
+          echo "PROC:$1:$st:$((ut + kt))"
+        else
+          echo "PROC:none"
+        fi
+        if [ -s /run/user/0/wlandr.log ]; then
+          echo "WLANDR_START"
+          tail -n 5 /run/user/0/wlandr.log
+        fi`,
+        "sh",
+        pid ? String(pid) : "",
+      ]);
+      if (firstWindowShown || bootEl.classList.contains("error")) return;
+      const out = (probe.stdout || "").trim();
+      const [procLine = "", ...rest] = out.split("\n");
+      const markerIdx = rest.indexOf("WLANDR_START");
+      if (procLine.startsWith("PROC:")) {
+        const [, pId, st, ticks] = procLine.split(":");
+        if (pId && pId !== "none") {
+          guest(`[boot-watch] ${browser.label} pid=${pId} state=${st} cpu_ticks=${ticks} (waiting for first Wayland window)`);
+        } else {
+          guest(`[boot-watch] ${browser.label} process not in /proc (waiting for first Wayland window)`);
+        }
+      }
+      if (markerIdx >= 0) {
+        const relayText = rest.slice(markerIdx + 1).join("\n").trim();
+        if (relayText && relayText !== lastRelayLog) {
+          lastRelayLog = relayText;
+          for (const line of relayText.split("\n")) {
+            if (line.trim()) guest(`[wlandr] ${line}`);
+          }
+        }
+      }
+    } catch {
+      // ignore transient probe errors while VM is busy
+    } finally {
+      bootWatchProbing = false;
+    }
+  }, 10_000);
+  stopBootWatch = () => clearInterval(bootWatchTimer);
 
   let control = browser.remote
     ? connectControl(booted, browser, 300_000, guest).then(
