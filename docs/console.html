@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Core Linux Console — moon-linux</title>
+  <title>Core Linux Console — moon-linux (wasm2moon AOT)</title>
   <link rel="stylesheet" href="./demos-common.css" />
   <style>
     .persist-ctrl {
@@ -70,6 +70,8 @@
       font-family: var(--mono);
       font-size: 0.76rem;
       color: var(--muted);
+      display: block;
+      margin-top: 0.35rem;
     }
     .stack-col {
       display: flex;
@@ -84,9 +86,9 @@
       <div class="top-bar">
         <div>
           <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
-          <h1>🐧 Core Linux 7.x &amp; Offload コンソール</h1>
+          <h1>🐧 Core Linux 7.x &amp; wasm2moon AOT コンソール</h1>
           <p class="sub">
-            ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-sql</code> / <code>moon-aot-info</code> を AF_VSOCK 経由で実行します。
+            ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-wasm-aot</code> / <code>moon-sql</code> / <code>moon-aot-info</code> を AF_VSOCK 経由で実行します。右ペインでは <code>f4ah6o/wasm2moon</code> によるブラウザ内 AOT トランスパイルと Split-ESM ホスト診断も単体で試せます。
           </p>
         </div>
         <div class="badges">
@@ -139,13 +141,13 @@
               moon-wasm
               <small>ホスト上で Wasm を実行</small>
             </button>
+            <button class="cmd" data-cmd="moon-wasm-aot">
+              moon-wasm-aot
+              <small>wasm2moon で Pure MoonBit へ AOT 変換</small>
+            </button>
             <button class="cmd" data-cmd="moon-aot-info">
               moon-aot-info
               <small>AOT ホスト / kwdata 永続化状態を表示</small>
-            </button>
-            <button class="cmd" data-cmd="time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | cksum' &amp;&amp; time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | moon-crc32'">
-              2 MiB のチェックサム計測
-              <small>cksum と moon-crc32 の時間を比較</small>
             </button>
             <button class="cmd" data-cmd='cat /etc/passwd | moon-sql --colon -c user,pw,uid,gid,gecos,home,shell "SELECT shell, COUNT(*) AS users FROM stdin GROUP BY shell ORDER BY users DESC"'>
               /etc/passwd | moon-sql
@@ -154,9 +156,9 @@
           </div>
           <pre class="term" id="term">まだ Linux は起動していません。
 上の「1. Linux 7.x を起動」を押すと、ここに本物の Linux カーネルのブートログとシェルプロンプトが出ます。
-（※ WebAssembly JSPI 対応ブラウザが必要です）</pre>
+（※ WebAssembly JSPI 対応ブラウザが必要です。右ペインの wasm2moon AOT 変換・自己診断は Linux 未起動でも実行できます）</pre>
           <div class="input-row">
-            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, moon-aot-info, echo hi | moon-crc32）" />
+            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, moon-wasm-aot, moon-aot-info）" />
             <button class="btn blue" id="btn-send">実行</button>
           </div>
         </div>
@@ -165,8 +167,8 @@
       <div class="stack-col">
         <section class="pane">
           <div class="pane-head">
-            <span>🧪 AOT ホスト &amp; kwblk 診断</span>
-            <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">wasm2moon split-ESM</span>
+            <span>🧪 wasm2moon AOT &amp; kwblk ホスト診断</span>
+            <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">f4ah6o/wasm2moon split-ESM</span>
           </div>
           <div class="pane-body">
             <div class="diag-grid">
@@ -183,14 +185,15 @@
                 <div class="diag-val" id="diag-storage">検出中...</div>
               </div>
               <div class="diag-card">
-                <div class="diag-label">最終自己診断</div>
+                <div class="diag-label">最終自己診断 / AOT</div>
                 <div class="diag-val" id="diag-result">未実行</div>
               </div>
             </div>
             <div class="diag-actions">
               <button class="btn purple" id="btn-aot-diag">AOT / kwblk 自己診断を実行</button>
-              <span class="diag-summary" id="diag-summary"></span>
+              <button class="btn blue" id="btn-wasm2moon">wasm2moon AOT 変換を実行</button>
             </div>
+            <span class="diag-summary" id="diag-summary"></span>
           </div>
         </section>
 
@@ -207,7 +210,7 @@
             <div class="trace-list" id="trace-list" style="max-height:360px;">
               <div class="trace-item">
                 <div class="trace-title">待機中</div>
-                <div class="trace-detail">Linux を起動してコマンドを実行すると、PID ごとのオフロード内訳がここにリアルタイム表示されます。</div>
+                <div class="trace-detail">Linux を起動してコマンドを実行すると、PID ごとのオフロード内訳や wasm2moon AOT 変換結果がここにリアルタイム表示されます。</div>
               </div>
             </div>
           </div>
@@ -240,9 +243,16 @@
     const diagResult = document.getElementById("diag-result");
     const diagSummary = document.getElementById("diag-summary");
     const btnDiag = document.getElementById("btn-aot-diag");
+    const btnWasm2Moon = document.getElementById("btn-wasm2moon");
 
     const caps = detectAotHostCapabilities();
     let lastDiag = null;
+    let cachedHandlers = null;
+
+    const getMoonHandlers = async () => {
+      if (!cachedHandlers) cachedHandlers = await loadMoonHandlers();
+      return cachedHandlers;
+    };
 
     const setBadge = (id, label, ok) => {
       const el = document.getElementById(id);
@@ -321,19 +331,66 @@
       }
     };
 
+    const runWasm2Moon = async () => {
+      btnWasm2Moon.disabled = true;
+      diagResult.textContent = "変換中...";
+      diagResult.className = "diag-val";
+      try {
+        const t0 = performance.now();
+        const handlers = await getMoonHandlers();
+        const out = handlers.transpileWasmPod();
+        const ms = performance.now() - t0;
+        const ok = !out.startsWith("wasm2moon error:");
+        diagResult.textContent = ok ? `AOT OK (${ms.toFixed(1)} ms)` : "AOT ERROR";
+        diagResult.className = `diag-val ${ok ? "ok" : "warn"}`;
+        diagSummary.textContent = out;
+        addTraceItem(traceList, {
+          layer: "host",
+          title: `wasm2moon In-Browser AOT (${ms.toFixed(1)} ms)`,
+          detail: out,
+        });
+      } catch (err) {
+        diagResult.textContent = "ERROR";
+        diagResult.className = "diag-val warn";
+        diagSummary.textContent = err.message;
+        addTraceItem(traceList, {
+          layer: "host",
+          title: "wasm2moon AOT Error",
+          detail: err.message,
+        });
+      } finally {
+        btnWasm2Moon.disabled = false;
+      }
+    };
+
     btnDiag.addEventListener("click", runDiagnostics);
+    btnWasm2Moon.addEventListener("click", runWasm2Moon);
 
     const start = async (distroName) => {
       term.textContent = "";
       traceList.innerHTML = "";
       const filterOutput = createTerminalLogFilter();
       try {
-        const moonHandlers = await loadMoonHandlers();
+        const moonHandlers = await getMoonHandlers();
         await bootRealLinux({
           distroName,
           memoryMiB: distroName === "alpine" ? 256 : 128,
           moonHandlers,
           extraCommands: {
+            "moon-wasm-aot": async () => {
+              const t0 = performance.now();
+              const out = moonHandlers.transpileWasmPod();
+              const ms = performance.now() - t0;
+              diagResult.textContent = `AOT OK (${ms.toFixed(1)} ms)`;
+              diagResult.className = "diag-val ok";
+              diagSummary.textContent = out;
+              addTraceItem(traceList, {
+                layer: "host",
+                title: `moon-wasm-aot (${ms.toFixed(1)} ms)`,
+                detail: out,
+              });
+              return `${out} (${ms.toFixed(2)} ms)\n`;
+            },
             "moon-aot-info": async () => {
               const res = await runAotHostDiagnostics({
                 persistEnabled: chkPersist.checked,
@@ -346,7 +403,7 @@
                 : "FAIL";
               diagResult.className = `diag-val ${res.ok ? "ok" : "warn"}`;
               return [
-                "moon-linux AOT Host Diagnostics",
+                "moon-linux AOT Host Diagnostics (wasm2moon)",
                 `  jspi       : ${res.capabilities.jspi}`,
                 `  opfs       : ${res.capabilities.opfs} (sync=${res.capabilities.opfsSync})`,
                 `  indexedDB  : ${res.capabilities.indexedDB}`,
