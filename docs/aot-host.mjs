@@ -965,7 +965,11 @@ export function installWasm2MoonRuntime() {
 
   WebAssembly.instantiate = async function (mod, imports) {
     if (mod && mod[WASM2MOON_TAG]) {
-      const memObj = imports?.env?.memory;
+      const rawMem = imports?.env?.memory;
+      const memObj =
+        rawMem && (rawMem instanceof Uint8Array || rawMem.buffer instanceof ArrayBuffer)
+          ? rawMem
+          : undefined;
       const host = new Proxy({}, {
         get(_t, prop) {
           if (typeof prop !== "string") return undefined;
@@ -977,6 +981,9 @@ export function installWasm2MoonRuntime() {
           } else if (prop.startsWith("unkernel_")) {
             modName = "unkernel";
             fnName = prop.slice("unkernel_".length);
+          } else if (prop.startsWith("env_")) {
+            modName = "env";
+            fnName = prop.slice("env_".length);
           } else {
             return () => 0;
           }
@@ -995,17 +1002,29 @@ export function installWasm2MoonRuntime() {
         await mod.splitIndex.initRuntime(rt);
       }
 
+      const isAsyncModule = mod.splitIndex.ASYNC_MODE !== false;
       const exports = {};
+      exports.memory = memObj || {
+        get buffer() {
+          return rt.mem.data.buffer;
+        },
+      };
       for (const [name, [sig, slot]] of Object.entries(mod.splitIndex.EXPORTS || {})) {
-        const fn = async (...args) => {
-          const r = rt[sig][slot](rt, ...args);
-          return r instanceof Promise ? await r : r;
-        };
-        asyncExportSet.add(fn);
-        exports[name] = fn;
+        if (isAsyncModule) {
+          const fn = async (...args) => {
+            const r = rt[sig][slot](rt, ...args);
+            return r instanceof Promise ? await r : r;
+          };
+          asyncExportSet.add(fn);
+          exports[name] = fn;
+        } else {
+          exports[name] = (...args) => rt[sig][slot](rt, ...args);
+        }
       }
       for (const [name, gKey] of Object.entries(mod.splitIndex.GLOBAL_EXPORTS || {})) {
-        exports[name] = new WebAssembly.Global({ value: "i64", mutable: false }, rt[gKey]);
+        const val = rt[gKey];
+        const gType = typeof val === "bigint" ? "i64" : "i32";
+        exports[name] = new WebAssembly.Global({ value: gType, mutable: false }, val);
       }
       return { exports };
     }
@@ -1032,6 +1051,14 @@ export function createWasm2MoonModule({ splitIndex, dataBin = null, customSectio
  * Loads a staged `wasm2moon` Async Split-ESM Linux kernel directory
  * (`index.mjs`, `data.bin`, `custom/manifest.json`) for browser or Node.js.
  */
+/**
+ * Loads any staged `wasm2moon` Split-ESM module directory (sync or async, e.g.
+ * `wasm2moon-kernel` or `wasm2moon-wland`) for browser or Node.js.
+ */
+export async function loadWasm2MoonModule(baseUrl) {
+  return loadWasm2MoonKernel(baseUrl);
+}
+
 export async function loadWasm2MoonKernel(baseUrl) {
   installWasm2MoonRuntime();
   const base = baseUrl instanceof URL ? baseUrl : new URL(baseUrl, import.meta.url);
