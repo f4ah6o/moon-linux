@@ -1,6 +1,8 @@
 ///|
-/// `moon-linux`: A portable Linux machine in MoonBit combining:
-/// - `unkernel` ABI (real Linux kernel + kwemu AArch64 user space)
+/// `moon-linux`: A portable Linux machine in MoonBit powered by `wasm2moon` AOT
+/// transpilation, combining:
+/// - `wasm2moon` AOT WebAssembly-to-Pure-MoonBit kernel transpilation (`aot/`)
+/// - Pure MoonBit `AF_VSOCK` & `kwblk` host runtime (Native + Split-ESM JS)
 /// - Paravirtualized offload over `kwshm` shared memory
 /// - `binfmt_wasm` direct Wasm execution bypassing CPU emulation
 
@@ -63,4 +65,42 @@ pub fn is_direct_wasm(outcome : @engine.ExecOutcome) -> Bool {
 ///|
 pub fn is_paravirt_offload(outcome : @engine.ExecOutcome) -> Bool {
   outcome.path_taken == @engine.ExecPath::ParavirtOffload
+}
+
+///|
+pub fn inspect_wasm(wasm_bytes : Bytes) -> String raise @aot.AotError {
+  @aot.inspect_wasm(wasm_bytes)
+}
+
+///|
+pub fn transpile_kernel(
+  wasm_bytes : Bytes,
+  config~ : @aot.KernelAotConfig = @aot.KernelAotConfig::default(),
+  force_boot_harness~ : Bool = false,
+) -> @aot.KernelAotBundle raise @aot.AotError {
+  @aot.transpile_kernel(wasm_bytes, config~, force_boot_harness~)
+}
+
+///|
+pub fn transpile_wasm_module(
+  wasm_bytes : Bytes,
+  mod_name~ : String = "f4ah6o/moon-linux-mod",
+  inline_data~ : Bool = true,
+) -> @aot.KernelAotBundle raise @aot.AotError {
+  @aot.transpile_wasm_module(wasm_bytes, mod_name~, inline_data~)
+}
+
+///|
+pub fn new_vsock_host(
+  runtime_label~ : String = "moon-linux Pure MoonBit AOT (wasm2moon)",
+) -> @aot.VsockHost {
+  @aot.VsockHost::new(runtime_label~)
+}
+
+///|
+pub fn new_wasi_boot_state(
+  initrd : Bytes,
+  cmdline~ : String = "console=hvc0 rdinit=/init",
+) -> @aot.WasiBootState {
+  @aot.WasiBootState::new(initrd, cmdline~)
 }

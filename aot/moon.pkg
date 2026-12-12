@@ -1,0 +1,5 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "f4ah6o/wasm2moon" @w2m,
+  "f4ah6o/moon-linux/offload",
+}

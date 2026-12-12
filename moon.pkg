@@ -1,4 +1,5 @@
 import {
+  "f4ah6o/moon-linux/aot",
   "f4ah6o/moon-linux/vm",
   "f4ah6o/moon-linux/fs",
   "f4ah6o/moon-linux/net",
