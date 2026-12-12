@@ -303,8 +303,11 @@
 
     <section class="console-drawer" id="console-drawer" hidden>
       <div class="console-head">
-        <span>Guest Web Console (Firefox / Chromium)</span>
-        <button class="btn ghost" type="button" id="btn-console-clear" style="padding:.15rem .5rem;font-size:.7rem;">Clear</button>
+        <span>Guest Web Console / VM Errors</span>
+        <div style="display:flex;gap:.35rem;">
+          <button class="btn ghost" type="button" id="btn-console-copy" style="padding:.15rem .5rem;font-size:.7rem;">Copy</button>
+          <button class="btn ghost" type="button" id="btn-console-clear" style="padding:.15rem .5rem;font-size:.7rem;">Clear</button>
+        </div>
       </div>
       <div class="console-list" id="console-list"></div>
     </section>
@@ -387,14 +390,15 @@
       /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent || "") ||
       (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
     const defaultMem = isMobileDevice ? 512 : 2048;
+    const defaultBrowsers = isMobileDevice ? ["netsurf"] : [...DEFAULT_BROWSER_IDS];
     const params = new URLSearchParams(location.search);
     const state = {
       url: params.get("url") || "https://example.com/",
       browsers: (() => {
         const raw = params.get("browsers");
-        if (!raw) return [...DEFAULT_BROWSER_IDS];
+        if (!raw) return [...defaultBrowsers];
         const valid = raw.split(",").map((s) => s.trim()).filter((id) => BROWSERS.some((b) => b.id === id));
-        return valid.length ? valid : [...DEFAULT_BROWSER_IDS];
+        return valid.length ? valid : [...defaultBrowsers];
       })(),
       mobile: params.get("mobile") === "1",
       hidpi: params.get("hidpi") === "1",
@@ -435,7 +439,7 @@
     function syncQueryString() {
       const q = new URLSearchParams();
       if (state.started) q.set("url", state.url);
-      if (state.browsers.join(",") !== DEFAULT_BROWSER_IDS.join(",")) q.set("browsers", state.browsers.join(","));
+      if (state.browsers.join(",") !== defaultBrowsers.join(",")) q.set("browsers", state.browsers.join(","));
       if (state.mobile) q.set("mobile", "1");
       if (state.hidpi) q.set("hidpi", "1");
       if (state.mem !== defaultMem) q.set("mem", String(state.mem));
@@ -564,6 +568,38 @@
       btnConsole.classList.toggle("active", !consoleDrawer.hidden);
     });
 
+    document.getElementById("btn-console-copy").addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const text = state.consoleLogs.map((l) => `[${l.browser}] (${l.level || "log"}) ${l.text || ""}`).join("\n");
+      if (!text) return;
+      let ok = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        }
+      } catch {
+        // fallback below
+      }
+      if (!ok) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+          document.body.append(ta);
+          ta.focus();
+          ta.select();
+          ok = document.execCommand("copy");
+          ta.remove();
+        } catch {
+          ok = false;
+        }
+      }
+      btn.textContent = ok ? "Copied!" : "Failed";
+      setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+    });
+
     document.getElementById("btn-console-clear").addEventListener("click", () => {
       state.consoleLogs = [];
       consoleList.innerHTML = "";
@@ -688,6 +724,19 @@
         tag.className = "btag";
         tag.textContent = `[${data.browser}]`;
         row.append(tag, document.createTextNode(data.text || ""));
+        consoleList.append(row);
+        consoleList.scrollTop = consoleList.scrollHeight;
+        updateToolbar();
+      } else if (data.type === "error") {
+        const el = statsEls.get(data.browser);
+        if (el) el.textContent = "Error (see log)";
+        state.consoleLogs.push({ browser: data.browser, level: "error", text: data.text || "VM error" });
+        const row = document.createElement("div");
+        row.className = "console-row error";
+        const tag = document.createElement("span");
+        tag.className = "btag";
+        tag.textContent = `[${data.browser}]`;
+        row.append(tag, document.createTextNode(data.text || "VM error"));
         consoleList.append(row);
         consoleList.scrollTop = consoleList.scrollHeight;
         updateToolbar();

@@ -966,8 +966,11 @@ export function installWasm2MoonRuntime() {
   WebAssembly.instantiate = async function (mod, imports) {
     if (mod && mod[WASM2MOON_TAG]) {
       const rawMem = imports?.env?.memory;
+      const isMemBuf = (b) =>
+        b instanceof ArrayBuffer ||
+        (typeof SharedArrayBuffer === "function" && b instanceof SharedArrayBuffer);
       const memObj =
-        rawMem && (rawMem instanceof Uint8Array || rawMem.buffer instanceof ArrayBuffer)
+        rawMem && (rawMem instanceof Uint8Array || isMemBuf(rawMem.buffer))
           ? rawMem
           : undefined;
       const host = new Proxy({}, {
