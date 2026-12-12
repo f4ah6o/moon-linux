@@ -31,11 +31,46 @@
     #progress { flex: none; height: 3px; background: #1e293b; }
     #progress > div { height: 100%; width: 0; background: #38bdf8; transition: width 0.35s ease-out; }
     #boot.error #progress > div { background: #f87171; }
+    #boot-bar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+    }
+    #boot-status {
+      color: #94a3b8;
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #boot.error #boot-status { color: #fca5a5; font-weight: 600; }
+    #btn-copy-log {
+      flex: none;
+      appearance: none;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #1e293b;
+      color: #e2e8f0;
+      font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      padding: 5px 10px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    #btn-copy-log:active { background: #334155; }
+    #btn-copy-log.copied { border-color: #34d399; color: #6ee7b7; }
     #log {
       flex: 1;
       margin: 0;
       padding: 10px 12px;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      user-select: text;
+      -webkit-user-select: text;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
@@ -50,6 +85,10 @@
   <div id="desktop"></div>
   <div id="boot">
     <div id="progress" role="progressbar" aria-label="Starting the browser" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+    <div id="boot-bar">
+      <span id="boot-status">Booting VM...</span>
+      <button id="btn-copy-log" type="button">Copy Log</button>
+    </div>
     <pre id="log" role="log"></pre>
   </div>
   <script type="module" src="./sidebyside/vm-main.mjs"></script>

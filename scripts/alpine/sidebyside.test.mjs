@@ -188,3 +188,18 @@ test("build_split_js.py computes unsigned Wasm memory page count for 2048 MiB+ h
   assert.doesNotMatch(pySrc, /memData\.byteLength\s*>>\s*16/);
   assert.match(pySrc, /Math\.floor\(memData\.byteLength \/ 65536\)/);
 });
+
+test("sidebyside iOS/mobile defaults to single lightweight browser and exposes Copy Log + error stack", async () => {
+  const sbsHtml = await readFile(new URL("../../docs/sidebyside.html", import.meta.url), "utf8");
+  const vmHtml = await readFile(new URL("../../docs/sidebyside-vm.html", import.meta.url), "utf8");
+  const vmMain = await readFile(new URL("../../docs/sidebyside/vm-main.mjs", import.meta.url), "utf8");
+  const aotHost = await readFile(new URL("../../docs/aot-host.mjs", import.meta.url), "utf8");
+
+  assert.match(sbsHtml, /defaultBrowsers = isMobileDevice \? \["netsurf"\]/);
+  assert.match(sbsHtml, /id="btn-console-copy"/);
+  assert.match(vmHtml, /id="btn-copy-log"/);
+  assert.match(vmMain, /copyBootLog/);
+  assert.match(vmMain, /formatErrorDetail/);
+  assert.match(vmMain, /booted\.exited\.then\(\(\{ kind, reason, error \}\)/);
+  assert.match(aotHost, /instanceof SharedArrayBuffer/);
+});

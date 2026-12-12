@@ -24,12 +24,19 @@ const hidpi = params.get("hidpi") === "1";
 
 const bootEl = document.getElementById("boot");
 const barEl = document.getElementById("progress");
+const bootStatusEl = document.getElementById("boot-status");
+const copyLogBtn = document.getElementById("btn-copy-log");
 const logEl = document.getElementById("log");
 
 const startAt = performance.now();
 const maxLogLines = 1000;
+const rawLogLines = [];
+const browserParam = params.get("browser") || "vm";
+
 function logLine(text, kind) {
   const sec = ((performance.now() - startAt) / 1000).toFixed(1).padStart(5, " ");
+  rawLogLines.push(`${sec}s ${text}`);
+  if (rawLogLines.length > maxLogLines) rawLogLines.shift();
   const row = document.createElement("div");
   const ts = document.createElement("span");
   ts.className = "time";
@@ -42,7 +49,51 @@ function logLine(text, kind) {
   while (logEl.childElementCount > maxLogLines) logEl.firstElementChild.remove();
   logEl.scrollTop = logEl.scrollHeight;
 }
-const step = (t) => logLine(t, "step");
+
+async function copyBootLog() {
+  const text = rawLogLines.join("\n");
+  if (!text) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below for iOS Safari / iframe clipboard restrictions
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none;";
+    document.body.append(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+if (copyLogBtn) {
+  copyLogBtn.addEventListener("click", async () => {
+    const ok = await copyBootLog();
+    copyLogBtn.textContent = ok ? "Copied!" : "Select & Copy";
+    copyLogBtn.classList.toggle("copied", ok);
+    setTimeout(() => {
+      copyLogBtn.textContent = "Copy Log";
+      copyLogBtn.classList.remove("copied");
+    }, 1800);
+  });
+}
+
+const step = (t) => {
+  if (bootStatusEl && !bootEl.classList.contains("error")) bootStatusEl.textContent = t;
+  logLine(t, "step");
+};
 const guest = (t) => logLine(t, "guest");
 const mib = (bytes) => `${(bytes / 2 ** 20).toFixed(1)} MiB`;
 
@@ -53,11 +104,27 @@ function progress(percent) {
   barEl.setAttribute("aria-valuenow", String(Math.round(shown)));
 }
 
-function fail(text) {
+function formatErrorDetail(err, fallback = "") {
+  const msg = fallback || String(err?.message ?? err ?? "Unknown error");
+  const stack = err && typeof err === "object" && typeof err.stack === "string" ? err.stack.trim() : "";
+  if (stack && !msg.includes(stack)) {
+    return `${msg}\n${stack}`;
+  }
+  return msg;
+}
+
+function fail(text, err) {
   bootEl.hidden = false;
   bootEl.classList.add("error");
-  logLine(text, "err");
-  console.error(text);
+  const detail = formatErrorDetail(err, text);
+  if (bootStatusEl) bootStatusEl.textContent = text;
+  logLine(detail, "err");
+  console.error(detail);
+  try {
+    parent.postMessage({ type: "error", browser: browserParam, text: detail }, location.origin);
+  } catch {
+    // ignore cross-origin postMessage errors
+  }
 }
 
 function lines(onLine) {
@@ -255,7 +322,7 @@ async function main() {
     target && ["http:", "https:"].includes(target.protocol)
       ? booted.exec("/bin/sh", ["-c", 'wget -q --spider -T 20 "$1"', "sh", `${target.origin}/`]).catch(() => {})
       : Promise.resolve();
-  booted.exited.then(({ kind, reason }) => fail(`The VM stopped: ${kind}${reason ? ` (${reason})` : ""}`));
+  booted.exited.then(({ kind, reason, error }) => fail(`The VM stopped: ${kind}${reason ? ` (${reason})` : ""}`, error));
   progress(10);
 
   step("Mounting /nix/store from cache.nixos.org");
@@ -378,9 +445,9 @@ kill -s KILL -- -${proc.pid}`,
 
   let applying = Promise.resolve();
   changed = () => {
-    applying = applying.then(apply).catch((err) => fail(String(err?.message ?? err)));
+    applying = applying.then(apply).catch((err) => fail(String(err?.message ?? err), err));
   };
   changed();
 }
 
-main().catch((err) => fail(String(err?.message ?? err)));
+main().catch((err) => fail(String(err?.message ?? err), err));
