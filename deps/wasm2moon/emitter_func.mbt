@@ -1157,12 +1157,18 @@ fn FuncEmitter::emit_instr(
     I32AtomicLoad(ma) => {
       let (a, _) = self.pop_slot()
       self.flush_stack()
-      self.push_mat(I32, "rt.mem.atomic_load_i32(\{emit_mem_addr(a, ma.offset)})")
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_load_i32(\{emit_mem_addr(a, ma.offset)})",
+      )
     }
     I64AtomicLoad(ma) => {
       let (a, _) = self.pop_slot()
       self.flush_stack()
-      self.push_mat(I64, "rt.mem.atomic_load_i64(\{emit_mem_addr(a, ma.offset)})")
+      self.push_mat(
+        I64,
+        "rt.mem.atomic_load_i64(\{emit_mem_addr(a, ma.offset)})",
+      )
     }
     I32AtomicLoad8U(ma) => {
       let (a, _) = self.pop_slot()
@@ -1252,55 +1258,104 @@ fn FuncEmitter::emit_instr(
         "rt.mem.atomic_store_i32(\{emit_mem_addr(a, ma.offset)}, \{v}.to_int())",
       )
     }
-    I32AtomicRmwAdd(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw_add_i32", false)
-    I64AtomicRmwAdd(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw_add_i64", false)
-    I32AtomicRmw8AddU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw8_add_u", false)
-    I32AtomicRmw16AddU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw16_add_u", false)
-    I64AtomicRmw8AddU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw8_add_u", true)
-    I64AtomicRmw16AddU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw16_add_u", true)
-    I64AtomicRmw32AddU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw32_add_u", false)
-    I32AtomicRmwSub(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw_sub_i32", false)
-    I64AtomicRmwSub(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw_sub_i64", false)
-    I32AtomicRmw8SubU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw8_sub_u", false)
-    I32AtomicRmw16SubU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw16_sub_u", false)
-    I64AtomicRmw8SubU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw8_sub_u", true)
-    I64AtomicRmw16SubU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw16_sub_u", true)
-    I64AtomicRmw32SubU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw32_sub_u", false)
-    I32AtomicRmwAnd(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw_and_i32", false)
-    I64AtomicRmwAnd(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw_and_i64", false)
-    I32AtomicRmw8AndU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw8_and_u", false)
-    I32AtomicRmw16AndU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw16_and_u", false)
-    I64AtomicRmw8AndU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw8_and_u", true)
-    I64AtomicRmw16AndU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw16_and_u", true)
-    I64AtomicRmw32AndU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw32_and_u", false)
-    I32AtomicRmwOr(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw_or_i32", false)
-    I64AtomicRmwOr(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw_or_i64", false)
-    I32AtomicRmw8OrU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw8_or_u", false)
-    I32AtomicRmw16OrU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw16_or_u", false)
-    I64AtomicRmw8OrU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw8_or_u", true)
-    I64AtomicRmw16OrU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw16_or_u", true)
-    I64AtomicRmw32OrU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw32_or_u", false)
-    I32AtomicRmwXor(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw_xor_i32", false)
-    I64AtomicRmwXor(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw_xor_i64", false)
-    I32AtomicRmw8XorU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw8_xor_u", false)
-    I32AtomicRmw16XorU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw16_xor_u", false)
-    I64AtomicRmw8XorU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw8_xor_u", true)
-    I64AtomicRmw16XorU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw16_xor_u", true)
-    I64AtomicRmw32XorU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw32_xor_u", false)
-    I32AtomicRmwXchg(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw_xchg_i32", false)
-    I64AtomicRmwXchg(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw_xchg_i64", false)
-    I32AtomicRmw8XchgU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw8_xchg_u", false)
-    I32AtomicRmw16XchgU(ma) => self.emit_atomic_rmw(ma, I32, "atomic_rmw16_xchg_u", false)
-    I64AtomicRmw8XchgU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw8_xchg_u", true)
-    I64AtomicRmw16XchgU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw16_xchg_u", true)
-    I64AtomicRmw32XchgU(ma) => self.emit_atomic_rmw(ma, I64, "atomic_rmw32_xchg_u", false)
-    I32AtomicRmwCmpxchg(ma) => self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw_cmpxchg_i32", false)
-    I64AtomicRmwCmpxchg(ma) => self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw_cmpxchg_i64", false)
-    I32AtomicRmw8CmpxchgU(ma) => self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw8_cmpxchg_u", false)
-    I32AtomicRmw16CmpxchgU(ma) => self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw16_cmpxchg_u", false)
-    I64AtomicRmw8CmpxchgU(ma) => self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw8_cmpxchg_u", true)
-    I64AtomicRmw16CmpxchgU(ma) => self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw16_cmpxchg_u", true)
-    I64AtomicRmw32CmpxchgU(ma) => self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw32_cmpxchg_u", false)
+    I32AtomicRmwAdd(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_add_i32", false)
+    I64AtomicRmwAdd(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_add_i64", false)
+    I32AtomicRmw8AddU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_add_u", false)
+    I32AtomicRmw16AddU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_add_u", false)
+    I64AtomicRmw8AddU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_add_u", true)
+    I64AtomicRmw16AddU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_add_u", true)
+    I64AtomicRmw32AddU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_add_u", false)
+    I32AtomicRmwSub(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_sub_i32", false)
+    I64AtomicRmwSub(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_sub_i64", false)
+    I32AtomicRmw8SubU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_sub_u", false)
+    I32AtomicRmw16SubU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_sub_u", false)
+    I64AtomicRmw8SubU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_sub_u", true)
+    I64AtomicRmw16SubU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_sub_u", true)
+    I64AtomicRmw32SubU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_sub_u", false)
+    I32AtomicRmwAnd(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_and_i32", false)
+    I64AtomicRmwAnd(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_and_i64", false)
+    I32AtomicRmw8AndU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_and_u", false)
+    I32AtomicRmw16AndU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_and_u", false)
+    I64AtomicRmw8AndU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_and_u", true)
+    I64AtomicRmw16AndU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_and_u", true)
+    I64AtomicRmw32AndU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_and_u", false)
+    I32AtomicRmwOr(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_or_i32", false)
+    I64AtomicRmwOr(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_or_i64", false)
+    I32AtomicRmw8OrU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_or_u", false)
+    I32AtomicRmw16OrU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_or_u", false)
+    I64AtomicRmw8OrU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_or_u", true)
+    I64AtomicRmw16OrU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_or_u", true)
+    I64AtomicRmw32OrU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_or_u", false)
+    I32AtomicRmwXor(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_xor_i32", false)
+    I64AtomicRmwXor(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_xor_i64", false)
+    I32AtomicRmw8XorU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_xor_u", false)
+    I32AtomicRmw16XorU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_xor_u", false)
+    I64AtomicRmw8XorU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_xor_u", true)
+    I64AtomicRmw16XorU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_xor_u", true)
+    I64AtomicRmw32XorU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_xor_u", false)
+    I32AtomicRmwXchg(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_xchg_i32", false)
+    I64AtomicRmwXchg(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_xchg_i64", false)
+    I32AtomicRmw8XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_xchg_u", false)
+    I32AtomicRmw16XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_xchg_u", false)
+    I64AtomicRmw8XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_xchg_u", true)
+    I64AtomicRmw16XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_xchg_u", true)
+    I64AtomicRmw32XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_xchg_u", false)
+    I32AtomicRmwCmpxchg(ma) =>
+      self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw_cmpxchg_i32", false)
+    I64AtomicRmwCmpxchg(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw_cmpxchg_i64", false)
+    I32AtomicRmw8CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw8_cmpxchg_u", false)
+    I32AtomicRmw16CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw16_cmpxchg_u", false)
+    I64AtomicRmw8CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw8_cmpxchg_u", true)
+    I64AtomicRmw16CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw16_cmpxchg_u", true)
+    I64AtomicRmw32CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw32_cmpxchg_u", false)
 
     // Constants
     I32Const(v) => self.push_val(I32, "(\{v})")
