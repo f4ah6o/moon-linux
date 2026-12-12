@@ -3,6 +3,10 @@
 import { checkHash } from "./nar.mjs";
 
 const CACHE = "nars-v1";
+const isMobileDevice =
+  typeof navigator !== "undefined" &&
+  (/iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent || "") ||
+    (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1));
 
 async function download(info) {
   const get = async () => {
@@ -23,7 +27,7 @@ async function download(info) {
       if (cached?.byteLength === info.fileSize) return new Uint8Array(cached);
 
       const bytes = await get();
-      const response = cache ? new Response(bytes) : undefined;
+      const response = cache ? new Response(bytes.slice()) : undefined;
       resolve(bytes);
       if (cache && response) await cache.put(info.url, response).catch(() => {});
       return bytes;
@@ -34,6 +38,23 @@ async function download(info) {
 const DECODERS = 2;
 const decoders = [];
 let nextId = 0;
+let workerDisabled = isMobileDevice || typeof Worker === "undefined";
+let fzstdPromise;
+
+async function decodeZstdInThread(compressed, size) {
+  await new Promise((r) => setTimeout(r, 0));
+  fzstdPromise ??= import("../vendor/fzstd/index.mjs");
+  const { Decompress } = await fzstdPromise;
+  const out = new Uint8Array(size);
+  let at = 0;
+  new Decompress((chunk) => {
+    if (at + chunk.length > size) throw new Error("NAR longer than the narinfo says");
+    out.set(chunk, at);
+    at += chunk.length;
+  }).push(compressed, true);
+  if (at !== size) throw new Error(`NAR is ${at} bytes, the narinfo says ${size}`);
+  return out;
+}
 
 function decoder() {
   if (decoders.length < DECODERS) {
@@ -47,7 +68,12 @@ function decoder() {
       else job?.resolve(data.out);
     };
     worker.onerror = (e) => {
-      for (const job of jobs.values()) job.reject(new Error(`the NAR decoder crashed: ${e.message}`));
+      const detail = e?.message || e?.type || "worker error";
+      const crashErr = Object.assign(new Error(`the NAR decoder crashed: ${detail}`), {
+        workerCrashed: true,
+      });
+      for (const job of jobs.values()) job.reject(crashErr);
+      jobs.clear();
       worker.terminate();
       const idx = decoders.indexOf(d);
       if (idx >= 0) decoders.splice(idx, 1);
@@ -58,14 +84,26 @@ function decoder() {
   return decoders.reduce((a, b) => (b.jobs.size < a.jobs.size ? b : a));
 }
 
-function unpack(info, compressed) {
-  if (info.compression === "none") return Promise.resolve(compressed);
+function unpackWithWorker(info, compressed) {
   const { worker, jobs } = decoder();
   const id = nextId++;
   return new Promise((resolve, reject) => {
     jobs.set(id, { resolve, reject });
     worker.postMessage({ id, compressed, size: info.narSize }, [compressed.buffer]);
   });
+}
+
+async function unpack(info, compressed) {
+  if (info.compression === "none") return compressed;
+  if (workerDisabled) return decodeZstdInThread(compressed, info.narSize);
+  try {
+    return await unpackWithWorker(info, compressed);
+  } catch (err) {
+    if (!err?.workerCrashed && err?.name !== "SecurityError") throw err;
+    workerDisabled = true;
+    const retryBytes = compressed.byteLength === info.fileSize ? compressed : await download(info);
+    return decodeZstdInThread(retryBytes, info.narSize);
+  }
 }
 
 export async function fetchNar(info, what) {
