@@ -6,6 +6,7 @@ priv struct FuncPlan {
   chunk_id : Int32 // -1 for imported, -2 for dead/dropped, -3 for overridden w/ dropped body
   mbt_name : String
   import_field : String? // field name on Host struct if imported
+  import_origin : (String, String)? // original (module_name, name) if imported
   override_field : String? // field name on Overrides struct if overridable
 }
 
@@ -26,8 +27,10 @@ priv struct ModulePlan {
   num_imported_globals : Int32
   mem_min : Int32
   mem_max : Int32
+  mem_shared : Bool
   has_memory : Bool
   table_mins : Array[Int32]
+  table_maxs : Array[Int32]
   use_external_data : Bool
   total_data_bytes : Int32
 }
@@ -60,9 +63,11 @@ fn build_module_plan(
 
   let mut mem_min = 0
   let mut mem_max = 65536
+  let mut mem_shared = false
   let mut has_memory = false
   let global_types : Array[ValType] = []
   let table_mins : Array[Int32] = []
+  let table_maxs : Array[Int32] = []
 
   for imp in m.imports {
     match imp.desc {
@@ -92,19 +97,29 @@ fn build_module_plan(
           chunk_id: -1,
           mbt_name: "imp_" + fidx.to_string(),
           import_field: Some(field),
+          import_origin: Some((imp.module_name, imp.name)),
           override_field: None,
         })
       }
       Memory(lim) => {
         has_memory = true
         mem_min = lim.min
+        mem_shared = lim.shared
         mem_max = match lim.max {
           Some(mx) => mx
           None => 65536
         }
       }
       Global(vt, _) => global_types.push(vt)
-      Table(_, lim) => table_mins.push(lim.min)
+      Table(_, lim) => {
+        table_mins.push(lim.min)
+        table_maxs.push(
+          match lim.max {
+            Some(mx) => mx
+            None => -1
+          },
+        )
+      }
     }
   }
   let num_imported_funcs = funcs.length()
@@ -114,6 +129,7 @@ fn build_module_plan(
     if !has_memory {
       has_memory = true
       mem_min = mem.min
+      mem_shared = mem.shared
       mem_max = match mem.max {
         Some(mx) => mx
         None => 65536
@@ -125,6 +141,12 @@ fn build_module_plan(
   }
   for t in m.tables {
     table_mins.push(t.limits.min)
+    table_maxs.push(
+      match t.limits.max {
+        Some(mx) => mx
+        None => -1
+      },
+    )
   }
 
   let chunk_size = if cfg.chunk_size <= 0 { 250 } else { cfg.chunk_size }
@@ -222,6 +244,7 @@ fn build_module_plan(
           chunk_id: -3,
           mbt_name: "f_" + fidx.to_string(),
           import_field: None,
+          import_origin: None,
           override_field,
         })
       } else {
@@ -235,6 +258,7 @@ fn build_module_plan(
           chunk_id,
           mbt_name: "f_" + fidx.to_string(),
           import_field: None,
+          import_origin: None,
           override_field,
         })
       }
@@ -247,6 +271,7 @@ fn build_module_plan(
         chunk_id: -2,
         mbt_name: "f_" + fidx.to_string(),
         import_field: None,
+        import_origin: None,
         override_field: None,
       })
     }
@@ -280,8 +305,10 @@ fn build_module_plan(
     num_imported_globals,
     mem_min,
     mem_max,
+    mem_shared,
     has_memory,
     table_mins,
+    table_maxs,
     use_external_data,
     total_data_bytes,
   }
@@ -513,7 +540,7 @@ fn emit_mem_addr(base : String, offset : Int32) -> String {
   if offset == 0 {
     base
   } else {
-    "(\{base} + \{offset})"
+    "@rt.mem_addr(\{base}, \{offset})"
   }
 }
 
@@ -573,6 +600,51 @@ fn FuncEmitter::bind_call_results(
         self.push_val(results[i], names[i])
       }
     }
+  }
+}
+
+///|
+fn FuncEmitter::emit_atomic_rmw(
+  self : FuncEmitter,
+  ma : MemArg,
+  out_vt : ValType,
+  method_name : String,
+  i64_subword : Bool,
+) -> Unit raise TranspileError {
+  let (v, _) = self.pop_slot()
+  let (a, _) = self.pop_slot()
+  self.flush_stack()
+  let addr = emit_mem_addr(a, ma.offset)
+  if i64_subword {
+    self.push_mat(
+      out_vt,
+      "rt.mem.\{method_name}(\{addr}, \{v}.to_int()).to_int64()",
+    )
+  } else {
+    self.push_mat(out_vt, "rt.mem.\{method_name}(\{addr}, \{v})")
+  }
+}
+
+///|
+fn FuncEmitter::emit_atomic_cmpxchg(
+  self : FuncEmitter,
+  ma : MemArg,
+  out_vt : ValType,
+  method_name : String,
+  i64_subword : Bool,
+) -> Unit raise TranspileError {
+  let (rep, _) = self.pop_slot()
+  let (exp, _) = self.pop_slot()
+  let (a, _) = self.pop_slot()
+  self.flush_stack()
+  let addr = emit_mem_addr(a, ma.offset)
+  if i64_subword {
+    self.push_mat(
+      out_vt,
+      "rt.mem.\{method_name}(\{addr}, \{exp}.to_int(), \{rep}.to_int()).to_int64()",
+    )
+  } else {
+    self.push_mat(out_vt, "rt.mem.\{method_name}(\{addr}, \{exp}, \{rep})")
   }
 }
 
@@ -828,9 +900,11 @@ fn FuncEmitter::emit_instr(
     }
     RefFunc(fidx) => self.push_val(FuncRef, fidx.to_string())
     Drop => {
-      let _ = self.pop_slot()
+      let (v, _) = self.pop_slot()
+      self.line("ignore(\{v})")
     }
     Select(_) => {
+      self.flush_stack()
       let (c, _) = self.pop_slot()
       let (v2, vt) = self.pop_slot()
       let (v1, _) = self.pop_slot()
@@ -1046,6 +1120,243 @@ fn FuncEmitter::emit_instr(
     }
     DataDrop(didx) => self.line("rt.data_drop(\{didx})")
 
+    // Threads / Atomics (0xFE)
+    MemoryAtomicNotify(ma) => {
+      let (cnt, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_notify(\{emit_mem_addr(a, ma.offset)}, \{cnt})",
+      )
+    }
+    MemoryAtomicWait32(ma) => {
+      let (timeout, _) = self.pop_slot()
+      let (expected, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_wait32(\{emit_mem_addr(a, ma.offset)}, \{expected}, \{timeout})",
+      )
+    }
+    MemoryAtomicWait64(ma) => {
+      let (timeout, _) = self.pop_slot()
+      let (expected, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_wait64(\{emit_mem_addr(a, ma.offset)}, \{expected}, \{timeout})",
+      )
+    }
+    AtomicFence => {
+      self.flush_stack()
+      self.line("rt.mem.atomic_fence()")
+    }
+    I32AtomicLoad(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_load_i32(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I64AtomicLoad(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I64,
+        "rt.mem.atomic_load_i64(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I32AtomicLoad8U(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_load_i8_u(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I32AtomicLoad16U(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I32,
+        "rt.mem.atomic_load_i16_u(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I64AtomicLoad8U(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I64,
+        "rt.mem.atomic_load_i64_8_u(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I64AtomicLoad16U(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I64,
+        "rt.mem.atomic_load_i64_16_u(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I64AtomicLoad32U(ma) => {
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.push_mat(
+        I64,
+        "rt.mem.atomic_load_i64_32_u(\{emit_mem_addr(a, ma.offset)})",
+      )
+    }
+    I32AtomicStore(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line("rt.mem.atomic_store_i32(\{emit_mem_addr(a, ma.offset)}, \{v})")
+    }
+    I64AtomicStore(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line("rt.mem.atomic_store_i64(\{emit_mem_addr(a, ma.offset)}, \{v})")
+    }
+    I32AtomicStore8(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line("rt.mem.atomic_store_8(\{emit_mem_addr(a, ma.offset)}, \{v})")
+    }
+    I32AtomicStore16(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line("rt.mem.atomic_store_16(\{emit_mem_addr(a, ma.offset)}, \{v})")
+    }
+    I64AtomicStore8(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line(
+        "rt.mem.atomic_store_8(\{emit_mem_addr(a, ma.offset)}, \{v}.to_int())",
+      )
+    }
+    I64AtomicStore16(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line(
+        "rt.mem.atomic_store_16(\{emit_mem_addr(a, ma.offset)}, \{v}.to_int())",
+      )
+    }
+    I64AtomicStore32(ma) => {
+      let (v, _) = self.pop_slot()
+      let (a, _) = self.pop_slot()
+      self.flush_stack()
+      self.line(
+        "rt.mem.atomic_store_i32(\{emit_mem_addr(a, ma.offset)}, \{v}.to_int())",
+      )
+    }
+    I32AtomicRmwAdd(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_add_i32", false)
+    I64AtomicRmwAdd(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_add_i64", false)
+    I32AtomicRmw8AddU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_add_u", false)
+    I32AtomicRmw16AddU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_add_u", false)
+    I64AtomicRmw8AddU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_add_u", true)
+    I64AtomicRmw16AddU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_add_u", true)
+    I64AtomicRmw32AddU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_add_u", false)
+    I32AtomicRmwSub(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_sub_i32", false)
+    I64AtomicRmwSub(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_sub_i64", false)
+    I32AtomicRmw8SubU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_sub_u", false)
+    I32AtomicRmw16SubU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_sub_u", false)
+    I64AtomicRmw8SubU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_sub_u", true)
+    I64AtomicRmw16SubU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_sub_u", true)
+    I64AtomicRmw32SubU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_sub_u", false)
+    I32AtomicRmwAnd(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_and_i32", false)
+    I64AtomicRmwAnd(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_and_i64", false)
+    I32AtomicRmw8AndU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_and_u", false)
+    I32AtomicRmw16AndU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_and_u", false)
+    I64AtomicRmw8AndU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_and_u", true)
+    I64AtomicRmw16AndU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_and_u", true)
+    I64AtomicRmw32AndU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_and_u", false)
+    I32AtomicRmwOr(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_or_i32", false)
+    I64AtomicRmwOr(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_or_i64", false)
+    I32AtomicRmw8OrU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_or_u", false)
+    I32AtomicRmw16OrU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_or_u", false)
+    I64AtomicRmw8OrU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_or_u", true)
+    I64AtomicRmw16OrU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_or_u", true)
+    I64AtomicRmw32OrU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_or_u", false)
+    I32AtomicRmwXor(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_xor_i32", false)
+    I64AtomicRmwXor(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_xor_i64", false)
+    I32AtomicRmw8XorU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_xor_u", false)
+    I32AtomicRmw16XorU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_xor_u", false)
+    I64AtomicRmw8XorU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_xor_u", true)
+    I64AtomicRmw16XorU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_xor_u", true)
+    I64AtomicRmw32XorU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_xor_u", false)
+    I32AtomicRmwXchg(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw_xchg_i32", false)
+    I64AtomicRmwXchg(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw_xchg_i64", false)
+    I32AtomicRmw8XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw8_xchg_u", false)
+    I32AtomicRmw16XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I32, "atomic_rmw16_xchg_u", false)
+    I64AtomicRmw8XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw8_xchg_u", true)
+    I64AtomicRmw16XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw16_xchg_u", true)
+    I64AtomicRmw32XchgU(ma) =>
+      self.emit_atomic_rmw(ma, I64, "atomic_rmw32_xchg_u", false)
+    I32AtomicRmwCmpxchg(ma) =>
+      self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw_cmpxchg_i32", false)
+    I64AtomicRmwCmpxchg(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw_cmpxchg_i64", false)
+    I32AtomicRmw8CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw8_cmpxchg_u", false)
+    I32AtomicRmw16CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I32, "atomic_rmw16_cmpxchg_u", false)
+    I64AtomicRmw8CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw8_cmpxchg_u", true)
+    I64AtomicRmw16CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw16_cmpxchg_u", true)
+    I64AtomicRmw32CmpxchgU(ma) =>
+      self.emit_atomic_cmpxchg(ma, I64, "atomic_rmw32_cmpxchg_u", false)
+
     // Constants
     I32Const(v) => self.push_val(I32, "(\{v})")
     I64Const(v) => self.push_val(I64, "(\{v}L)")
@@ -1161,14 +1472,20 @@ fn FuncEmitter::emit_instr(
     I64Rotr => self.emit_bin(I64, fn(a, b) { "@rt.i64_rotr(\{a}, \{b})" })
 
     // f32 numeric
-    F32Abs => self.emit_un(F32, fn(a) { "\{a}.abs()" })
-    F32Neg => self.emit_un(F32, fn(a) { "(-\{a})" })
+    F32Abs => self.emit_un(F32, fn(a) { "@rt.f32_abs(\{a})" })
+    F32Neg => self.emit_un(F32, fn(a) { "@rt.f32_neg(\{a})" })
     F32Ceil =>
-      self.emit_un(F32, fn(a) { "Float::from_double(\{a}.to_double().ceil())" })
+      self.emit_un(F32, fn(a) {
+        "Float::from_double(@rt.f64_ceil(\{a}.to_double()))"
+      })
     F32Floor =>
-      self.emit_un(F32, fn(a) { "Float::from_double(\{a}.to_double().floor())" })
+      self.emit_un(F32, fn(a) {
+        "Float::from_double(@rt.f64_floor(\{a}.to_double()))"
+      })
     F32Trunc =>
-      self.emit_un(F32, fn(a) { "Float::from_double(\{a}.to_double().trunc())" })
+      self.emit_un(F32, fn(a) {
+        "Float::from_double(@rt.f64_trunc(\{a}.to_double()))"
+      })
     F32Nearest => self.emit_un(F32, fn(a) { "@rt.f32_nearest(\{a})" })
     F32Sqrt => self.emit_un(F32, fn(a) { "\{a}.sqrt()" })
     F32Add => self.emit_bin(F32, fn(a, b) { "(\{a} + \{b})" })
@@ -1181,11 +1498,11 @@ fn FuncEmitter::emit_instr(
       self.emit_bin(F32, fn(a, b) { "@rt.f32_copysign(\{a}, \{b})" })
 
     // f64 numeric
-    F64Abs => self.emit_un(F64, fn(a) { "\{a}.abs()" })
-    F64Neg => self.emit_un(F64, fn(a) { "(-\{a})" })
-    F64Ceil => self.emit_un(F64, fn(a) { "\{a}.ceil()" })
-    F64Floor => self.emit_un(F64, fn(a) { "\{a}.floor()" })
-    F64Trunc => self.emit_un(F64, fn(a) { "\{a}.trunc()" })
+    F64Abs => self.emit_un(F64, fn(a) { "@rt.f64_abs(\{a})" })
+    F64Neg => self.emit_un(F64, fn(a) { "@rt.f64_neg(\{a})" })
+    F64Ceil => self.emit_un(F64, fn(a) { "@rt.f64_ceil(\{a})" })
+    F64Floor => self.emit_un(F64, fn(a) { "@rt.f64_floor(\{a})" })
+    F64Trunc => self.emit_un(F64, fn(a) { "@rt.f64_trunc(\{a})" })
     F64Nearest => self.emit_un(F64, fn(a) { "@rt.f64_nearest(\{a})" })
     F64Sqrt => self.emit_un(F64, fn(a) { "\{a}.sqrt()" })
     F64Add => self.emit_bin(F64, fn(a, b) { "(\{a} + \{b})" })
@@ -1218,8 +1535,7 @@ fn FuncEmitter::emit_instr(
     I64TruncF64U => self.emit_un(I64, fn(a) { "@rt.i64_trunc_f64_u(\{a})" })
     F32ConvertI32S => self.emit_un(F32, fn(a) { "Float::from_int(\{a})" })
     F32ConvertI32U => self.emit_un(F32, fn(a) { "@rt.f32_convert_i32_u(\{a})" })
-    F32ConvertI64S =>
-      self.emit_un(F32, fn(a) { "Float::from_double(\{a}.to_double())" })
+    F32ConvertI64S => self.emit_un(F32, fn(a) { "@rt.f32_convert_i64_s(\{a})" })
     F32ConvertI64U => self.emit_un(F32, fn(a) { "@rt.f32_convert_i64_u(\{a})" })
     F32DemoteF64 => self.emit_un(F32, fn(a) { "Float::from_double(\{a})" })
     F64ConvertI32S => self.emit_un(F64, fn(a) { "\{a}.to_double()" })

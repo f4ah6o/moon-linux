@@ -78,6 +78,10 @@ fn compute_snapshot_schema_hash(m : WasmModule, plan : ModulePlan) -> Int32 {
 fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   let sb = StringBuilder(capacity=8192)
 
+  // Shared memory metadata
+  let shared_lit = if plan.mem_shared { "true" } else { "false" }
+  sb.write_string("///|\npub const MEM_SHARED : Bool = \{shared_lit}\n\n")
+
   // Host struct
   sb.write_string("///|\npub(all) struct Host {\n")
   let mut has_imports = false
@@ -87,6 +91,11 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
         has_imports = true
         let ft = plan.canonical_sigs[fp.sig_id]
         let fty = fn_type_to_mbt(ft, "")
+        match fp.import_origin {
+          Some((orig_mod, orig_name)) =>
+            sb.write_string("  // import: \"\{orig_mod}\".\"\{orig_name}\"\n")
+          None => ()
+        }
         sb.write_string("  \{field} : \{fty}\n")
       }
       None => ()
@@ -156,6 +165,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("  mem : Memory\n")
   sb.write_string("  host : Host\n")
   sb.write_string("  tables : FixedArray[FixedArray[Int]]\n")
+  sb.write_string("  table_maxs : FixedArray[Int]\n")
   sb.write_string("  data_segs : FixedArray[Bytes]\n")
   sb.write_string("  elem_segs : FixedArray[FixedArray[Int]]\n")
   sb.write_string("  func_sig : FixedArray[Int]\n")
@@ -180,6 +190,11 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
     sb.write_string("    FixedArray::make(\{tmin}, -1),\n")
   }
   sb.write_string("  ]\n")
+  sb.write_string("  let table_maxs : FixedArray[Int] = [\n")
+  for tmax in plan.table_maxs {
+    sb.write_string("    \{tmax},\n")
+  }
+  sb.write_string("  ]\n")
   sb.write_string(
     "  let data_segs : FixedArray[Bytes] = FixedArray::make(\{m.datas.length()}, b\"\")\n",
   )
@@ -190,6 +205,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("    mem: Memory::new(\{min_pages}, \{max_pages}),\n")
   sb.write_string("    host,\n")
   sb.write_string("    tables,\n")
+  sb.write_string("    table_maxs,\n")
   sb.write_string("    data_segs,\n")
   sb.write_string("    elem_segs,\n")
   sb.write_string("    func_sig: FixedArray::make(\{num_funcs}, -1),\n")
@@ -230,8 +246,15 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|pub fn Runtime::table_grow(self : Runtime, tidx : Int, init_v : Int, delta : Int) -> Int {
       #|  let old = self.tables[tidx]
       #|  let old_len = old.length()
-      #|  if delta < 0 { return -1 }
-      #|  let next = FixedArray::make(old_len + delta, init_v)
+      #|  let d_u = delta.reinterpret_as_uint().to_uint64()
+      #|  let next_u = old_len.to_uint64() + d_u
+      #|  let mx = self.table_maxs[tidx]
+      #|  if (mx >= 0 && next_u > mx.to_uint64()) || next_u > 0x7FFFFFFFUL {
+      #|    return -1
+      #|  }
+      #|  let next_len = next_u.to_int()
+      #|  if delta == 0 { return old_len }
+      #|  let next = FixedArray::make(next_len, init_v)
       #|  for i = 0; i < old_len; i = i + 1 { next[i] = old[i] }
       #|  self.tables[tidx] = next
       #|  old_len
@@ -240,6 +263,11 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|///|
       #|pub fn Runtime::table_fill(self : Runtime, tidx : Int, dst : Int, val : Int, n : Int) -> Unit {
       #|  let tbl = self.tables[tidx]
+      #|  let d_u = dst.reinterpret_as_uint().to_uint64()
+      #|  let n_u = n.reinterpret_as_uint().to_uint64()
+      #|  if d_u + n_u > tbl.length().to_uint64() {
+      #|    abort("wasm trap: out of bounds table access")
+      #|  }
       #|  for i = 0; i < n; i = i + 1 { tbl[dst + i] = val }
       #|}
       #|
@@ -247,7 +275,13 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|pub fn Runtime::table_copy(self : Runtime, dst_t : Int, src_t : Int, dst : Int, src : Int, n : Int) -> Unit {
       #|  let dt = self.tables[dst_t]
       #|  let st = self.tables[src_t]
-      #|  if dst <= src {
+      #|  let d_u = dst.reinterpret_as_uint().to_uint64()
+      #|  let s_u = src.reinterpret_as_uint().to_uint64()
+      #|  let n_u = n.reinterpret_as_uint().to_uint64()
+      #|  if d_u + n_u > dt.length().to_uint64() || s_u + n_u > st.length().to_uint64() {
+      #|    abort("wasm trap: out of bounds table access")
+      #|  }
+      #|  if d_u <= s_u {
       #|    for i = 0; i < n; i = i + 1 { dt[dst + i] = st[src + i] }
       #|  } else {
       #|    for i = n - 1; i >= 0; i = i - 1 { dt[dst + i] = st[src + i] }
@@ -258,6 +292,12 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|pub fn Runtime::table_init(self : Runtime, eidx : Int, tidx : Int, dst : Int, src : Int, n : Int) -> Unit {
       #|  let seg = self.elem_segs[eidx]
       #|  let tbl = self.tables[tidx]
+      #|  let d_u = dst.reinterpret_as_uint().to_uint64()
+      #|  let s_u = src.reinterpret_as_uint().to_uint64()
+      #|  let n_u = n.reinterpret_as_uint().to_uint64()
+      #|  if d_u + n_u > tbl.length().to_uint64() || s_u + n_u > seg.length().to_uint64() {
+      #|    abort("wasm trap: out of bounds table access")
+      #|  }
       #|  for i = 0; i < n; i = i + 1 { tbl[dst + i] = seg[src + i] }
       #|}
       #|

@@ -15,7 +15,10 @@ import {
   generateStaticViteConfig,
   patchVmSwJs,
   patchWaylandTs,
+  resolveWasm2MoonKernelSmpUrl,
   resolveWasm2MoonKernelUrl,
+  resolveWasm2MoonKwvkNagaUrl,
+  resolveWasm2MoonVirglUrl,
   resolveWasm2MoonWlandUrl,
 } from "../build-unkernel-desktop.mjs";
 
@@ -24,7 +27,10 @@ test("normalizeBase and resolveWasm2MoonKernelUrl compute subpath URLs", () => {
   assert.equal(normalizeBase("/moon-linux/unkernel/"), "/moon-linux/unkernel/");
   assert.equal(normalizeBase("/"), "/");
   assert.equal(resolveWasm2MoonKernelUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kernel/");
+  assert.equal(resolveWasm2MoonKernelSmpUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kernel-smp/");
   assert.equal(resolveWasm2MoonWlandUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-wland/");
+  assert.equal(resolveWasm2MoonVirglUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-virgl/");
+  assert.equal(resolveWasm2MoonKwvkNagaUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kwvk-naga/");
 });
 
 test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", () => {
@@ -118,4 +124,46 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
   assert.equal(manifest.start_url, "/moon-linux/unkernel/");
   assert.equal(manifest.scope, "/moon-linux/unkernel/");
   assert.equal(manifest.icons[0].src, "/moon-linux/unkernel/icon-192.png");
+});
+
+test("SMP and GPU passthrough options enable COI, worker mode, and Split-ESM URLs", () => {
+  const indexWithCoi = patchIndexHtml([
+    "<head>",
+    '<link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">',
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    '<link rel="manifest" href="/manifest.webmanifest">',
+    "</head>",
+  ].join("\n"), { injectCoi: true });
+  assert.match(indexWithCoi, /<script src="\.\/coi-serviceworker\.js"><\/script>\n<\/head>/);
+
+  const smpConfigTs = patchConfigTs([
+    'const workerDefault = !inlineOnce && typeof SharedArrayBuffer === "function" && crossOriginIsolated === true && typeof Worker === "function";',
+    'const workerParam = workerAsked ? params.get("worker") === "1" : workerDefault;',
+    'jit: params.get("jit") !== "0",',
+  ].join("\n"), { enableSmp: true });
+  assert.match(smpConfigTs, /SharedArrayBuffer/);
+  assert.match(smpConfigTs, /crossOriginIsolated === true/);
+  assert.match(smpConfigTs, /jit: params\.get\("jit"\) === "1",/);
+
+  const smpSdkTs = patchSdkTs([
+    'import { glUrl, kernelSmpUrl, kernelUrl, vkShaderUrl } from "virtual:unkernel-kernel";',
+    'export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {\n\treturn createKernelOn(platform, opts);\n}',
+  ].join("\n"), { enableSmp: true });
+  assert.doesNotMatch(smpSdkTs, /worker: false/);
+  assert.match(smpSdkTs, /loadWasm2MoonModule/);
+  assert.match(smpSdkTs, /what === "kernel" \|\| what === "kernel-smp"/);
+
+  const smpGpuViteCfg = generateStaticViteConfig("/moon-linux/unkernel/", {
+    hasSmp: true,
+    hasVirgl: true,
+    hasKwvkNaga: true,
+  });
+  assert.match(smpGpuViteCfg, /wasm2moon-kernel-smp/);
+  assert.match(smpGpuViteCfg, /wasm2moon-virgl/);
+  assert.match(smpGpuViteCfg, /wasm2moon-kwvk-naga/);
+  assert.match(smpGpuViteCfg, /export const kernelSmpUrl = new URL/);
+  assert.match(smpGpuViteCfg, /export const glUrl = new URL/);
+  assert.match(smpGpuViteCfg, /export const vkShaderUrl = new URL/);
+  assert.match(smpGpuViteCfg, /virgl\.wasm/);
+  assert.match(smpGpuViteCfg, /kwvk-naga\.wasm/);
 });

@@ -151,7 +151,8 @@ fn sanitize_ident(s : String) -> String {
   let first = res[0]
   if (first >= '0' && first <= '9') || (first >= 'A' && first <= 'Z') {
     "w_" + res
-  } else if res == "fn" ||
+  } else if res == "_" ||
+    res == "fn" ||
     res == "let" ||
     res == "mut" ||
     res == "if" ||
@@ -178,7 +179,34 @@ fn sanitize_ident(s : String) -> String {
     res == "raise" ||
     res == "test" ||
     res == "init" ||
-    res == "main" {
+    res == "main" ||
+    res == "and" ||
+    res == "or" ||
+    res == "not" ||
+    res == "const" ||
+    res == "extern" ||
+    res == "import" ||
+    res == "export" ||
+    res == "guard" ||
+    res == "derive" ||
+    res == "suberror" ||
+    res == "noraise" ||
+    res == "async" ||
+    res == "with" ||
+    res == "where" ||
+    res == "using" ||
+    res == "readonly" ||
+    res == "local" ||
+    res == "ref" ||
+    res == "self" ||
+    res == "super" ||
+    res == "true" ||
+    res == "false" ||
+    res == "module" ||
+    res == "package" ||
+    res == "interface" ||
+    res == "open" ||
+    res == "defer" {
     "w_" + res
   } else {
     res
@@ -207,15 +235,23 @@ fn emit_rt_memory() -> String {
     #|}
     #|
     #|///|
+    #|pub fn mem_addr(base : Int, offset : Int) -> Int {
+    #|  let sum = base.reinterpret_as_uint().to_uint64() + offset.reinterpret_as_uint().to_uint64()
+    #|  if sum > 0x7FFFFFF0UL {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  sum.to_int()
+    #|}
+    #|
+    #|///|
     #|pub fn Memory::grow(self : Memory, delta : Int) -> Int {
     #|  let old_pages = self.pages
-    #|  if delta < 0 {
+    #|  let d = delta.reinterpret_as_uint().to_uint64()
+    #|  let new_pages_u = old_pages.to_uint64() + d
+    #|  if new_pages_u > self.max_pages.to_uint64() || new_pages_u > 65536UL {
     #|    return -1
     #|  }
-    #|  let new_pages = old_pages + delta
-    #|  if new_pages > self.max_pages || new_pages > 65536 {
-    #|    return -1
-    #|  }
+    #|  let new_pages = new_pages_u.to_int()
     #|  if delta == 0 {
     #|    return old_pages
     #|  }
@@ -232,6 +268,10 @@ fn emit_rt_memory() -> String {
     #|///|
     #|pub fn Memory::write_bytes(self : Memory, offset : Int, src : Bytes) -> Unit {
     #|  let n = src.length()
+    #|  let off_u = offset.reinterpret_as_uint().to_uint64()
+    #|  if off_u + n.to_uint64() > self.data.length().to_uint64() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
     #|  for i = 0; i < n; i = i + 1 {
     #|    self.data[offset + i] = src[i]
     #|  }
@@ -245,6 +285,12 @@ fn emit_rt_memory() -> String {
     #|  src_off : Int,
     #|  len : Int,
     #|) -> Unit {
+    #|  let d_u = dst_off.reinterpret_as_uint().to_uint64()
+    #|  let s_u = src_off.reinterpret_as_uint().to_uint64()
+    #|  let n_u = len.reinterpret_as_uint().to_uint64()
+    #|  if d_u + n_u > self.data.length().to_uint64() || s_u + n_u > src.length().to_uint64() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
     #|  for i = 0; i < len; i = i + 1 {
     #|    self.data[dst_off + i] = src[src_off + i]
     #|  }
@@ -252,10 +298,17 @@ fn emit_rt_memory() -> String {
     #|
     #|///|
     #|pub fn Memory::copy(self : Memory, dst : Int, src : Int, len : Int) -> Unit {
+    #|  let d_u = dst.reinterpret_as_uint().to_uint64()
+    #|  let s_u = src.reinterpret_as_uint().to_uint64()
+    #|  let n_u = len.reinterpret_as_uint().to_uint64()
+    #|  let m_u = self.data.length().to_uint64()
+    #|  if d_u + n_u > m_u || s_u + n_u > m_u {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
     #|  if len == 0 {
     #|    return
     #|  }
-    #|  if dst <= src {
+    #|  if d_u <= s_u {
     #|    for i = 0; i < len; i = i + 1 {
     #|      self.data[dst + i] = self.data[src + i]
     #|    }
@@ -268,6 +321,11 @@ fn emit_rt_memory() -> String {
     #|
     #|///|
     #|pub fn Memory::fill(self : Memory, dst : Int, val : Int, len : Int) -> Unit {
+    #|  let d_u = dst.reinterpret_as_uint().to_uint64()
+    #|  let n_u = len.reinterpret_as_uint().to_uint64()
+    #|  if d_u + n_u > self.data.length().to_uint64() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
     #|  let b = (val & 0xFF).to_byte()
     #|  for i = 0; i < len; i = i + 1 {
     #|    self.data[dst + i] = b
@@ -384,6 +442,418 @@ fn emit_rt_memory() -> String {
     #|///|
     #|pub fn Memory::store_f64(self : Memory, addr : Int, val : Double) -> Unit {
     #|  self.store_i64(addr, val.reinterpret_as_int64())
+    #|}
+    #|
+    #|///|
+    #|fn check_atomic_align(addr : Int, mask : Int) -> Unit {
+    #|  if (addr & mask) != 0 {
+    #|    abort("wasm trap: unaligned atomic")
+    #|  }
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_fence(self : Memory) -> Unit {
+    #|  ignore(self)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_notify(self : Memory, addr : Int, _count : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let _ = self.load_i32(addr)
+    #|  0
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_wait32(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int,
+    #|  _timeout : Int64,
+    #|) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  if self.load_i32(addr) != expected { 1 } else { 2 }
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_wait64(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int64,
+    #|  _timeout : Int64,
+    #|) -> Int {
+    #|  check_atomic_align(addr, 7)
+    #|  if self.load_i64(addr) != expected { 1 } else { 2 }
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i32(self : Memory, addr : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  self.load_i32(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i64(self : Memory, addr : Int) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  self.load_i64(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i8_u(self : Memory, addr : Int) -> Int {
+    #|  self.load_i8_u(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i16_u(self : Memory, addr : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  self.load_i16_u(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i64_8_u(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i64_8_u(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i64_16_u(self : Memory, addr : Int) -> Int64 {
+    #|  check_atomic_align(addr, 1)
+    #|  self.load_i64_16_u(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_load_i64_32_u(self : Memory, addr : Int) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  self.load_i64_32_u(addr)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_store_i32(self : Memory, addr : Int, val : Int) -> Unit {
+    #|  check_atomic_align(addr, 3)
+    #|  self.store_i32(addr, val)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_store_i64(self : Memory, addr : Int, val : Int64) -> Unit {
+    #|  check_atomic_align(addr, 7)
+    #|  self.store_i64(addr, val)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_store_8(self : Memory, addr : Int, val : Int) -> Unit {
+    #|  self.store_8(addr, val)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_store_16(self : Memory, addr : Int, val : Int) -> Unit {
+    #|  check_atomic_align(addr, 1)
+    #|  self.store_16(addr, val)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_add_i32(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  self.store_i32(addr, old + val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_add_i64(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  self.store_i64(addr, old + val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_add_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  self.store_8(addr, old + val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_add_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  self.store_16(addr, old + val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_add_u(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  self.store_i32(addr, (old + val).to_int())
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_sub_i32(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  self.store_i32(addr, old - val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_sub_i64(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  self.store_i64(addr, old - val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_sub_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  self.store_8(addr, old - val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_sub_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  self.store_16(addr, old - val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_sub_u(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  self.store_i32(addr, (old - val).to_int())
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_and_i32(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  self.store_i32(addr, old & val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_and_i64(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  self.store_i64(addr, old & val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_and_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  self.store_8(addr, old & val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_and_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  self.store_16(addr, old & val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_and_u(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  self.store_i32(addr, (old & val).to_int())
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_or_i32(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  self.store_i32(addr, old | val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_or_i64(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  self.store_i64(addr, old | val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_or_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  self.store_8(addr, old | val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_or_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  self.store_16(addr, old | val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_or_u(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  self.store_i32(addr, (old | val).to_int())
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_xor_i32(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  self.store_i32(addr, old ^ val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_xor_i64(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  self.store_i64(addr, old ^ val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_xor_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  self.store_8(addr, old ^ val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_xor_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  self.store_16(addr, old ^ val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_xor_u(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  self.store_i32(addr, (old ^ val).to_int())
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_xchg_i32(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  self.store_i32(addr, val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_xchg_i64(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  self.store_i64(addr, val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_xchg_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  self.store_8(addr, val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_xchg_u(self : Memory, addr : Int, val : Int) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  self.store_16(addr, val)
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_xchg_u(self : Memory, addr : Int, val : Int64) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  self.store_i32(addr, val.to_int())
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_cmpxchg_i32(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int,
+    #|  replacement : Int,
+    #|) -> Int {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i32(addr)
+    #|  if old == expected {
+    #|    self.store_i32(addr, replacement)
+    #|  }
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw_cmpxchg_i64(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int64,
+    #|  replacement : Int64,
+    #|) -> Int64 {
+    #|  check_atomic_align(addr, 7)
+    #|  let old = self.load_i64(addr)
+    #|  if old == expected {
+    #|    self.store_i64(addr, replacement)
+    #|  }
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw8_cmpxchg_u(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int,
+    #|  replacement : Int,
+    #|) -> Int {
+    #|  let old = self.load_i8_u(addr)
+    #|  if old == (expected & 0xFF) {
+    #|    self.store_8(addr, replacement)
+    #|  }
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw16_cmpxchg_u(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int,
+    #|  replacement : Int,
+    #|) -> Int {
+    #|  check_atomic_align(addr, 1)
+    #|  let old = self.load_i16_u(addr)
+    #|  if old == (expected & 0xFFFF) {
+    #|    self.store_16(addr, replacement)
+    #|  }
+    #|  old
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::atomic_rmw32_cmpxchg_u(
+    #|  self : Memory,
+    #|  addr : Int,
+    #|  expected : Int64,
+    #|  replacement : Int64,
+    #|) -> Int64 {
+    #|  check_atomic_align(addr, 3)
+    #|  let old = self.load_i64_32_u(addr)
+    #|  if old == (expected & 0xFFFFFFFFL) {
+    #|    self.store_i32(addr, replacement.to_int())
+    #|  }
+    #|  old
     #|}
     #|
   )
@@ -630,13 +1100,54 @@ fn emit_rt_ops() -> String {
     #|}
     #|
     #|///|
+    #|pub fn f64_abs(a : Double) -> Double {
+    #|  (a.reinterpret_as_int64() & 0x7FFFFFFFFFFFFFFFL).reinterpret_as_double()
+    #|}
+    #|
+    #|///|
+    #|pub fn f64_neg(a : Double) -> Double {
+    #|  (a.reinterpret_as_int64() ^ -9223372036854775808L).reinterpret_as_double()
+    #|}
+    #|
+    #|///|
+    #|pub fn f32_abs(a : Float) -> Float {
+    #|  Float::reinterpret_from_int(a.reinterpret_as_int() & 0x7FFFFFFF)
+    #|}
+    #|
+    #|///|
+    #|pub fn f32_neg(a : Float) -> Float {
+    #|  Float::reinterpret_from_int(a.reinterpret_as_int() ^ -2147483648)
+    #|}
+    #|
+    #|///|
+    #|pub fn f64_ceil(a : Double) -> Double {
+    #|  if a.is_nan() { return (0x7FF8000000000000L).reinterpret_as_double() }
+    #|  a.ceil()
+    #|}
+    #|
+    #|///|
+    #|pub fn f64_floor(a : Double) -> Double {
+    #|  if a.is_nan() { return (0x7FF8000000000000L).reinterpret_as_double() }
+    #|  a.floor()
+    #|}
+    #|
+    #|///|
+    #|pub fn f64_trunc(a : Double) -> Double {
+    #|  if a.is_nan() { return (0x7FF8000000000000L).reinterpret_as_double() }
+    #|  a.trunc()
+    #|}
+    #|
+    #|///|
     #|pub fn f64_nearest(a : Double) -> Double {
-    #|  if a.is_nan() || a.is_inf() {
+    #|  if a.is_nan() {
+    #|    return (0x7FF8000000000000L).reinterpret_as_double()
+    #|  }
+    #|  if a.is_inf() || a == 0.0 {
     #|    return a
     #|  }
     #|  let r = a.round()
     #|  let diff = (a - r).abs()
-    #|  if diff == 0.5 {
+    #|  let res = if diff == 0.5 {
     #|    let ri = r.to_int64()
     #|    if (ri & 1L) != 0L {
     #|      if r > a { r - 1.0 } else { r + 1.0 }
@@ -646,6 +1157,7 @@ fn emit_rt_ops() -> String {
     #|  } else {
     #|    r
     #|  }
+    #|  if res == 0.0 { f64_copysign(0.0, a) } else { res }
     #|}
     #|
     #|///|
@@ -672,7 +1184,7 @@ fn emit_rt_ops() -> String {
     #|
     #|///|
     #|pub fn i32_trunc_f64_s(a : Double) -> Int {
-    #|  if a.is_nan() || a >= 2147483648.0 || a < -2147483648.0 {
+    #|  if a.is_nan() || a >= 2147483648.0 || a <= -2147483649.0 {
     #|    abort("wasm trap: i32.trunc_f64_s")
     #|  }
     #|  a.to_int()
@@ -767,7 +1279,23 @@ fn emit_rt_ops() -> String {
     #|
     #|///|
     #|pub fn f32_convert_i64_u(a : Int64) -> Float {
-    #|  Float::from_double(a.reinterpret_as_uint64().to_double())
+    #|  let u = a.reinterpret_as_uint64()
+    #|  if u < 0x0020000000000000UL {
+    #|    Float::from_double(u.to_double())
+    #|  } else {
+    #|    let sticky : UInt64 = if (u & 0x7FFUL) != 0UL { 1UL } else { 0UL }
+    #|    let shifted = (u >> 11) | sticky
+    #|    Float::from_double(shifted.to_double()) * 2048.0F
+    #|  }
+    #|}
+    #|
+    #|///|
+    #|pub fn f32_convert_i64_s(a : Int64) -> Float {
+    #|  if a >= 0L {
+    #|    f32_convert_i64_u(a)
+    #|  } else {
+    #|    f32_neg(f32_convert_i64_u(0L - a))
+    #|  }
     #|}
     #|
   )
