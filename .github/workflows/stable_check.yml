@@ -19,7 +19,36 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install MoonBit toolchain
+        if: runner.os != 'Windows'
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Install MoonBit toolchain (Windows with retry)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:MOONBIT_INSTALL_VERSION = "latest"
+          $installed = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              Write-Host "Installing MoonBit toolchain (attempt $attempt/3)..."
+              Set-ExecutionPolicy RemoteSigned -Scope Process -Force
+              irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
+              $installed = $true
+              break
+            } catch {
+              Write-Warning "MoonBit install attempt $attempt failed: $_"
+              if ($attempt -lt 3) {
+                Start-Sleep -Seconds ($attempt * 5)
+              } else {
+                throw
+              }
+            }
+          }
+          if (-not $installed) {
+            throw "Failed to install MoonBit toolchain after 3 attempts"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.moon\bin"
 
       - name: moon version
         run: |
