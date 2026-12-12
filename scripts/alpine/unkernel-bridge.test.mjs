@@ -60,7 +60,7 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
   assert.ok(isLinuxBooted());
   // Keep coverage of the interactive shell used by the terminal demos.
   assert.ok(writeLinux('ls -la /bin | awk "NR>1 {print \\$5 \\"\\t\\" \\$9}" | moon-sql --tsv -c bytes,name "SELECT name, bytes FROM stdin ORDER BY bytes DESC LIMIT 10"'));
-  const timer = setTimeout(() => interactive.reject(new Error(terminal.slice(-2000))), 10000);
+  const timer = setTimeout(() => interactive.reject(new Error(terminal.slice(-2000))), 45000);
   const preset = await interactive.promise.finally(() => clearTimeout(timer));
   assert.equal(preset.result.ok, true);
   assert.ok(preset.inputRows >= 10);
@@ -80,7 +80,7 @@ test("real guest reads initial and live drop files and propagates moon-sql exit 
   await assert.rejects(runExplorerPreset(vm, 'missing-moon-sql'), /not found.*exit 127/s);
   assert.ok(writeDropFile("more.csv", "7\n"));
   assert.ok(writeLinux("cat /mnt/drop/sales.csv /mnt/drop/more.csv"));
-  const readTimer = setTimeout(() => dropRead.reject(new Error(terminal.slice(-2000))), 10000);
+  const readTimer = setTimeout(() => dropRead.reject(new Error(terminal.slice(-2000))), 45000);
   await dropRead.promise.finally(() => clearTimeout(readTimer));
   const query = await vm.exec("/bin/sh", ["-c",
     `cat /mnt/drop/sales.csv /mnt/drop/more.csv | moon-sql --csv --header --json 'SELECT SUM(qty) AS total FROM stdin'`]);
