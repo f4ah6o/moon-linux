@@ -346,8 +346,9 @@
     <div class="field-group">
       <label for="sel-mem">Memory per VM</label>
       <select id="sel-mem">
-        <option value="2048">2048 MiB (推奨: Firefox / Chromium / Epiphany)</option>
+        <option value="2048">2048 MiB (デスクトップ推奨: Firefox / Chromium / Epiphany)</option>
         <option value="1024">1024 MiB (省メモリ / NetSurf 向け)</option>
+        <option value="512">512 MiB (iOS Safari / モバイル推奨)</option>
       </select>
     </div>
     <div class="field-group">
@@ -381,6 +382,11 @@
     initCapabilityBadges();
     bindCoiButton();
 
+    const MEMORY_SIZES = [512, 1024, 2048];
+    const isMobileDevice =
+      /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent || "") ||
+      (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
+    const defaultMem = isMobileDevice ? 512 : 2048;
     const params = new URLSearchParams(location.search);
     const state = {
       url: params.get("url") || "https://example.com/",
@@ -392,7 +398,7 @@
       })(),
       mobile: params.get("mobile") === "1",
       hidpi: params.get("hidpi") === "1",
-      mem: Number(params.get("mem")) === 1024 ? 1024 : 2048,
+      mem: MEMORY_SIZES.find((m) => m === Number(params.get("mem"))) ?? defaultMem,
       relays: params.getAll("wisp").length ? params.getAll("wisp") : [],
       flags: Object.fromEntries(BROWSERS.map((b) => [b.id, b.flags.defaults.join("\n")])),
       started: params.has("url"),
@@ -432,7 +438,7 @@
       if (state.browsers.join(",") !== DEFAULT_BROWSER_IDS.join(",")) q.set("browsers", state.browsers.join(","));
       if (state.mobile) q.set("mobile", "1");
       if (state.hidpi) q.set("hidpi", "1");
-      if (state.mem !== 2048) q.set("mem", String(state.mem));
+      if (state.mem !== defaultMem) q.set("mem", String(state.mem));
       for (const r of state.relays) q.append("wisp", r);
       const next = q.toString() ? `?${q.toString()}` : location.pathname;
       history.replaceState(null, "", next);
@@ -641,7 +647,7 @@
           return;
         }
       }
-      state.mem = Number(selMem.value) === 1024 ? 1024 : 2048;
+      state.mem = MEMORY_SIZES.find((m) => m === Number(selMem.value)) ?? defaultMem;
       state.hidpi = chkHidpi.checked;
       state.relays = inpWisp.value.split("\n").map((s) => s.trim()).filter(Boolean);
       dlgSettings.close();

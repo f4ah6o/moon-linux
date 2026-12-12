@@ -182,3 +182,9 @@ test("THIRD_PARTY_NOTICES.md includes required upstream attributions", async () 
     assert.ok(notices.includes(required), `THIRD_PARTY_NOTICES.md missing "${required}"`);
   }
 });
+
+test("build_split_js.py computes unsigned Wasm memory page count for 2048 MiB+ heaps", async () => {
+  const pySrc = await readFile(new URL("../aot/build_split_js.py", import.meta.url), "utf8");
+  assert.doesNotMatch(pySrc, /memData\.byteLength\s*>>\s*16/);
+  assert.match(pySrc, /Math\.floor\(memData\.byteLength \/ 65536\)/);
+});
