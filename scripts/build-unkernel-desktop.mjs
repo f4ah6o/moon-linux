@@ -1,0 +1,341 @@
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const DEFAULT_BASE_PATH = "/moon-linux/unkernel/";
+
+export function normalizeBase(base = DEFAULT_BASE_PATH) {
+  const trimmed = String(base || "/").trim();
+  const withLead = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return withLead.endsWith("/") ? withLead : `${withLead}/`;
+}
+
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function replaceOnce(src, target, replacement, label) {
+  if (!src.includes(target)) {
+    throw new Error(`[build-unkernel-desktop] Expected pattern not found in ${label}: ${target}`);
+  }
+  return src.replace(target, replacement);
+}
+
+export function patchKernelScript(src) {
+  return replaceOnce(
+    src,
+    'if (!s.remote) for (const d of s.distros) d.url = `/distros/${dev ? path.basename(d.file) : servedName(d)}`;',
+    'const base = (process.env.KW_BASE || "/").replace(/\\/?$/, "/");\n\t\tif (!s.remote) for (const d of s.distros) d.url = `${base}distros/${dev ? path.basename(d.file) : servedName(d)}`;',
+    "web/scripts/kernel.ts",
+  );
+}
+
+export function patchIndexHtml(src) {
+  let out = src;
+  out = replaceOnce(
+    out,
+    '<link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">',
+    '<link rel="alternate" type="text/markdown" href="./llms.txt" title="llms.txt">',
+    "web/index.html (llms.txt)",
+  );
+  out = replaceOnce(
+    out,
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    '<link rel="apple-touch-icon" href="./apple-touch-icon.png">',
+    "web/index.html (apple-touch-icon)",
+  );
+  out = replaceOnce(
+    out,
+    '<link rel="manifest" href="/manifest.webmanifest">',
+    '<link rel="manifest" href="./manifest.webmanifest">',
+    "web/index.html (manifest)",
+  );
+  return out;
+}
+
+export function patchAboutTsx(src) {
+  return replaceOnce(
+    src,
+    '<A href="/licenses.md">licenses</A>',
+    '<A href={`${import.meta.env.BASE_URL}licenses.md`}>licenses</A>',
+    "web/src/components/About.tsx",
+  );
+}
+
+export function patchSwTs(src) {
+  let out = src;
+  out = replaceOnce(
+    out,
+    'const SW_URL = "/vm-sw.js";',
+    'const SW_URL = `${import.meta.env.BASE_URL}vm-sw.js`;',
+    "web/src/sw.ts (SW_URL)",
+  );
+  out = replaceOnce(
+    out,
+    'const SCOPE = "/vm/";',
+    'const SCOPE = `${import.meta.env.BASE_URL}vm/`;',
+    "web/src/sw.ts (SCOPE)",
+  );
+  return out;
+}
+
+export function patchPreviewTs(src) {
+  let out = src;
+  out = replaceOnce(
+    out,
+    'export const previewUrl = (port: number, path = "/"): string => `/vm/${vmId}/${port}${path}`;',
+    'export const previewUrl = (port: number, path = "/"): string => `${import.meta.env.BASE_URL}vm/${vmId}/${port}${path}`;',
+    "web/src/preview.ts (previewUrl)",
+  );
+  out = replaceOnce(
+    out,
+    'if (location.pathname.startsWith("/vm/")) return null;',
+    'if (location.pathname.startsWith(`${import.meta.env.BASE_URL}vm/`)) return null;',
+    "web/src/preview.ts (pathname check)",
+  );
+  return out;
+}
+
+export function patchVmSwJs(src, basePath = DEFAULT_BASE_PATH) {
+  const base = normalizeBase(basePath);
+  const vmPrefix = `${base}vm/`;
+  const escapedVmPrefix = escapeRegExp(vmPrefix);
+  let out = src;
+  out = replaceOnce(
+    out,
+    'const PREVIEW_RE = /^\\/vm\\/([A-Za-z0-9_-]{1,64})\\/(\\d{1,5})(\\/.*)?$/;',
+    `const PREVIEW_RE = new RegExp("^${escapedVmPrefix.replace(/\\/g, "\\\\")}([A-Za-z0-9_-]{1,64})\\\\/(\\\\d{1,5})(\\\\/.*)?$");`,
+    "web/public/vm-sw.js (PREVIEW_RE)",
+  );
+  out = replaceOnce(
+    out,
+    'const SHIM = "/vm-ws.js";',
+    `const SHIM = ${JSON.stringify(`${base}vm-ws.js`)};`,
+    "web/public/vm-sw.js (SHIM)",
+  );
+  out = replaceOnce(
+    out,
+    'const prefix = `/vm/${vmId}/${port}`;',
+    `const prefix = \`${base}vm/\${vmId}/\${port}\`;`,
+    "web/public/vm-sw.js (prefix)",
+  );
+  out = replaceOnce(
+    out,
+    'const pages = all.filter((c) => !new URL(c.url).pathname.startsWith("/vm/"));',
+    `const pages = all.filter((c) => !new URL(c.url).pathname.startsWith(${JSON.stringify(vmPrefix)}));`,
+    "web/public/vm-sw.js (pages filter)",
+  );
+  return out;
+}
+
+export function patchManifest(src, basePath = DEFAULT_BASE_PATH) {
+  const base = normalizeBase(basePath);
+  const manifest = JSON.parse(src);
+  manifest.id = base;
+  manifest.start_url = base;
+  manifest.scope = base;
+  if (Array.isArray(manifest.icons)) {
+    manifest.icons = manifest.icons.map((icon) => ({
+      ...icon,
+      src: typeof icon.src === "string" && icon.src.startsWith("/")
+        ? `${base}${icon.src.slice(1)}`
+        : icon.src,
+    }));
+  }
+  return `${JSON.stringify(manifest, null, "\t")}\n`;
+}
+
+export function generateStaticViteConfig() {
+  return `// Auto-generated by moon-linux scripts/build-unkernel-desktop.mjs for static GitHub Pages builds.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { copyFile, mkdir, rm, stat, utimes } from "node:fs/promises";
+import path from "node:path";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { pageSource, servedName } from "./scripts/kernel.ts";
+import { kernelPlugin } from "./scripts/kernel-plugin.ts";
+
+const require = createRequire(import.meta.url);
+const BUNDLED_LICENSES = ".vite/license.json";
+const CSS_PACKAGES = ["@fontsource-variable/geist", "@fontsource-variable/geist-mono"];
+
+const base = (process.env.KW_BASE || "/moon-linux/unkernel/").replace(/\\/?$/, "/");
+const outDir = path.resolve(import.meta.dirname, process.env.KW_OUT_DIR || "dist-pages");
+
+const git = (...args: string[]) => {
+\ttry {
+\t\treturn execFileSync("git", args, {
+\t\t\tcwd: import.meta.dirname,
+\t\t\tencoding: "utf8",
+\t\t\tstdio: ["ignore", "pipe", "ignore"],
+\t\t}).trim();
+\t} catch {
+\t\treturn "";
+\t}
+};
+
+async function buildInfo() {
+\tconst s = await pageSource(false);
+\tconst [commit = "", date = ""] = git("log", "-1", "--format=%H %cI").split(" ");
+\treturn { linux: s.linux, kernel: s.kernel.tag, commit, date };
+}
+
+type BundledPackage = { name: string; version: string; identifier?: string; text?: string };
+
+function licenses(bundled: BundledPackage[]): string {
+\tconst repo = "https://github.com/pithings/unkernel/blob/main/";
+\tconst notice = readFileSync(path.join(import.meta.dirname, "../THIRD-PARTY.md"), "utf8")
+\t\t.replace(/^<!--.*-->\\n/gm, "")
+\t\t.replace(/\\]\\((?![a-z]+:)([^)]+)\\)/g, (_, p: string) => \`](\${repo}\${p})\`);
+\tif (!bundled.length) return notice;
+\tconst all = new Map(bundled.map((p) => [p.name, p]));
+\tfor (const name of CSS_PACKAGES) {
+\t\tif (all.has(name)) continue;
+\t\ttry {
+\t\t\tconst dir = path.dirname(require.resolve(\`\${name}/package.json\`));
+\t\t\tconst pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { version: string; license?: string };
+\t\t\tconst file = ["LICENSE", "LICENSE.md", "OFL.txt"].map((f) => path.join(dir, f)).find((f) => existsSync(f));
+\t\t\tif (file) {
+\t\t\t\tall.set(name, { name, version: pkg.version, identifier: pkg.license, text: readFileSync(file, "utf8").trim() });
+\t\t\t}
+\t\t} catch {}
+\t}
+\tconst packages = [...all.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) =>
+\t\t\`### \${p.name} \${p.version}\${p.identifier ? \` (\${p.identifier})\` : ""}\\n\\n\${p.text ? \`\\\`\\\`\\\`\\n\${p.text.replaceAll("\`\`\`", "'''")}\\n\\\`\\\`\\\`\` : "No license text in the package."}\\n\`);
+\treturn \`\${notice}\\n## The page's packages\\n\\n\${packages.join("\\n")}\`;
+}
+
+export default defineConfig({
+\tbase,
+\tbuild: {
+\t\ttarget: "esnext",
+\t\toutDir,
+\t\temptyOutDir: true,
+\t\tlicense: { fileName: BUNDLED_LICENSES },
+\t},
+\tworker: { format: "es" },
+\tplugins: [
+\t\t{
+\t\t\tname: "unkernel:build-info",
+\t\t\tasync config() {
+\t\t\t\tconst wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+\t\t\t\treturn { define: { __KW_BUILD__: JSON.stringify(await buildInfo()), __KW_WISP__: JSON.stringify(wisp) } };
+\t\t\t},
+\t\t},
+\t\tkernelPlugin(),
+\t\t{
+\t\t\tname: "unkernel:licenses",
+\t\t\tgenerateBundle: {
+\t\t\t\torder: "post",
+\t\t\t\thandler(_, bundle) {
+\t\t\t\t\tconst list = bundle[BUNDLED_LICENSES];
+\t\t\t\t\tlet parsed: BundledPackage[] = [];
+\t\t\t\t\tif (list?.type === "asset") {
+\t\t\t\t\t\tdelete bundle[BUNDLED_LICENSES];
+\t\t\t\t\t\tparsed = JSON.parse(String(list.source)) as BundledPackage[];
+\t\t\t\t\t}
+\t\t\t\t\tthis.emitFile({ type: "asset", fileName: "licenses.md", source: licenses(parsed) });
+\t\t\t\t},
+\t\t\t},
+\t\t},
+\t\treact(),
+\t\ttailwindcss(),
+\t\t{
+\t\t\tname: "unkernel:distro-images",
+\t\t\tasync closeBundle() {
+\t\t\t\tconst s = await pageSource(false);
+\t\t\t\tconst dir = path.join(outDir, "distros");
+\t\t\t\tawait rm(dir, { recursive: true, force: true });
+\t\t\t\tawait mkdir(dir, { recursive: true });
+\t\t\t\tfor (const d of s.distros) {
+\t\t\t\t\tconst to = path.join(dir, servedName(d));
+\t\t\t\t\tawait copyFile(d.file, to);
+\t\t\t\t\tconst st = await stat(d.file);
+\t\t\t\t\tawait utimes(to, st.atime, st.mtime);
+\t\t\t\t}
+\t\t\t},
+\t\t},
+\t],
+});
+`;
+}
+
+async function patchFile(filePath, fn) {
+  const before = await readFile(filePath, "utf8");
+  const after = fn(before);
+  await writeFile(filePath, after, "utf8");
+}
+
+export async function buildUnkernelDesktop() {
+  const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+  const upstreamDir = path.resolve(
+    repoRoot,
+    process.env.UNKERNEL_UPSTREAM_DIR || "../unkernel-upstream",
+  );
+  const webDir = path.join(upstreamDir, "web");
+  const basePath = normalizeBase(process.env.UNKERNEL_DESKTOP_BASE || DEFAULT_BASE_PATH);
+  const outDir = path.resolve(repoRoot, process.env.UNKERNEL_DESKTOP_OUT || "docs/unkernel");
+  const pkgDistDir = path.resolve(repoRoot, "scripts/alpine/node_modules/unkernel/dist");
+  const kernelPath = path.join(pkgDistDir, "unkernel.wasm");
+  const alpinePath = path.resolve(repoRoot, "docs/vendor/unkernel/alpine.erofs");
+
+  await stat(webDir);
+  await stat(kernelPath);
+  await stat(alpinePath);
+
+  const distrosTmp = await mkdtemp(path.join(tmpdir(), "moon-linux-unkernel-distros-"));
+  try {
+    await cp(alpinePath, path.join(distrosTmp, "alpine.erofs"));
+
+    await patchFile(path.join(webDir, "scripts/kernel.ts"), patchKernelScript);
+    await patchFile(path.join(webDir, "index.html"), patchIndexHtml);
+    await patchFile(path.join(webDir, "src/components/About.tsx"), patchAboutTsx);
+    await patchFile(path.join(webDir, "src/sw.ts"), patchSwTs);
+    await patchFile(path.join(webDir, "src/preview.ts"), patchPreviewTs);
+    await patchFile(path.join(webDir, "public/vm-sw.js"), (s) => patchVmSwJs(s, basePath));
+    await patchFile(path.join(webDir, "public/manifest.webmanifest"), (s) => patchManifest(s, basePath));
+    await writeFile(path.join(webDir, "vite.pages.config.ts"), generateStaticViteConfig(), "utf8");
+
+    console.log(`[build-unkernel-desktop] Building pithings/unkernel/web -> ${outDir} (base=${basePath})`);
+    execFileSync(
+      "pnpm",
+      ["-C", webDir, "exec", "vite", "build", "--config", "vite.pages.config.ts"],
+      {
+        cwd: upstreamDir,
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          KW_LOCAL: "1",
+          KW_KERNEL: kernelPath,
+          KW_DISTROS: distrosTmp,
+          KW_GL: pkgDistDir,
+          KW_VK: pkgDistDir,
+          KW_BASE: basePath,
+          KW_OUT_DIR: outDir,
+        },
+      },
+    );
+
+    for (const file of ["LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"]) {
+      await cp(path.join(upstreamDir, file), path.join(outDir, file));
+    }
+
+    await stat(path.join(outDir, "index.html"));
+    const distros = await readdir(path.join(outDir, "distros"));
+    if (!distros.some((f) => /^alpine-[0-9a-f]{16}\.erofs$/.test(f))) {
+      throw new Error(`[build-unkernel-desktop] Expected hashed alpine.erofs in ${outDir}/distros, found: ${distros.join(", ")}`);
+    }
+    console.log(`[build-unkernel-desktop] Staged unkernel desktop (${distros.join(", ")})`);
+  } finally {
+    await rm(distrosTmp, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await buildUnkernelDesktop();
+}

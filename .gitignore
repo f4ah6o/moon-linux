@@ -7,6 +7,7 @@ target
 /docs/demo.mjs
 /docs/moon-sql.mjs
 /docs/moon-sql.wasm
+/docs/unkernel/
 /docs/vendor/
 /demos/moon-sql/moon.work
 /dist/

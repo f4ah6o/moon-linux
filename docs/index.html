@@ -150,7 +150,7 @@
         <div>
           <h1>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。デモ資材の読み込み後、計算はブラウザ内で行います。
+            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集に加え、上流 OSS（MIT / GPL-2.0）の <code>unkernel.dev</code> フルデスクトップ UI も同梱。デモ資材の読み込み後、計算はブラウザ内で行います。
           </p>
         </div>
         <div class="badges">
@@ -163,6 +163,7 @@
         <a class="btn ghost" href="https://github.com/f4ah6o/moon-linux" target="_blank" rel="noopener">GitHub: f4ah6o/moon-linux</a>
         <a class="btn ghost" href="https://github.com/f4ah6o/wasm2moon" target="_blank" rel="noopener">GitHub: f4ah6o/wasm2moon</a>
         <a class="btn ghost" href="https://github.com/f4ah6o/duckdb.mbt" target="_blank" rel="noopener">GitHub: f4ah6o/duckdb.mbt</a>
+        <a class="btn ghost" href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">GitHub: pithings/unkernel</a>
         <span class="badge purple">wasm2moon AOT (Native + Split-ESM)</span>
         <span class="badge blue">Pure MoonBit SQL Engine</span>
         <span class="badge ok">Linux 7.x via wasm2moon (No JSPI)</span>
@@ -172,11 +173,12 @@
 
   <main>
     <div class="filters" id="filters">
-      <button class="chip active" data-filter="all">すべて (7)</button>
+      <button class="chip active" data-filter="all">すべて (8)</button>
       <button class="chip" data-filter="sql">SQL × Linux (6)</button>
       <button class="chip" data-filter="bench">ベンチマーク (1)</button>
       <button class="chip" data-filter="tool">実用ツール (4)</button>
       <button class="chip" data-filter="core">コアコンソール / AOT (1)</button>
+      <button class="chip" data-filter="desktop">デスクトップ (1)</button>
     </div>
 
     <section class="catalog-grid" id="catalog-grid">
@@ -304,6 +306,26 @@
         <div class="card-footer">
           <span class="card-meta">Console + AOT Diagnostics</span>
           <a class="btn ghost" href="./console.html">コンソールを開く →</a>
+        </div>
+      </article>
+
+      <article class="card" data-cats="desktop">
+        <div class="card-top">
+          <span class="card-icon">🖥️</span>
+          <div class="card-tags">
+            <span class="tag linux">MIT / GPL-2.0</span>
+            <span class="tag wasm">unkernel.wasm</span>
+            <span class="tag mobile">Desktop / wterm</span>
+          </div>
+        </div>
+        <h2>7. unkernel.dev フルデスクトップ環境（OSS 版）</h2>
+        <p>
+          <code>pithings/unkernel</code> の公式 Web デスクトップ（<code>web/</code> は MIT ライセンス）を同一オリジンでビルド・同梱。複数タブの <code>wterm</code> ターミナル、GNOME / KDE / iOS / Windows 2000 テーマ、OPFS 永続データディスク、Settings / System 診断を利用できます（JSPI 対応ブラウザが必要・既定は <code>?net=0</code>、独自 Wisp プロキシは Settings から指定可）。
+        </p>
+        <div class="card-snippet">pithings/unkernel@v0.3.0-261208-e33fa0c · Alpine 3.24 · wterm + OPFS + Settings</div>
+        <div class="card-footer">
+          <span class="card-meta">JSPI Required · Upstream OSS</span>
+          <a class="btn primary" href="./unkernel/?net=0">デスクトップを開く →</a>
         </div>
       </article>
     </section>
