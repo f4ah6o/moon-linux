@@ -514,6 +514,90 @@ fn Reader::read_instrs(
             )
         }
       }
+      0xFE => {
+        let sub = self.read_u32()
+        match sub {
+          0x00 => MemoryAtomicNotify(self.read_memarg())
+          0x01 => MemoryAtomicWait32(self.read_memarg())
+          0x02 => MemoryAtomicWait64(self.read_memarg())
+          0x03 => {
+            let flags = self.read_byte()
+            if flags != 0 {
+              raise DecodeError(
+                "atomic.fence expects 0x00 immediate, got \{flags} at \{self.pos}",
+              )
+            }
+            AtomicFence
+          }
+          0x10 => I32AtomicLoad(self.read_memarg())
+          0x11 => I64AtomicLoad(self.read_memarg())
+          0x12 => I32AtomicLoad8U(self.read_memarg())
+          0x13 => I32AtomicLoad16U(self.read_memarg())
+          0x14 => I64AtomicLoad8U(self.read_memarg())
+          0x15 => I64AtomicLoad16U(self.read_memarg())
+          0x16 => I64AtomicLoad32U(self.read_memarg())
+          0x17 => I32AtomicStore(self.read_memarg())
+          0x18 => I64AtomicStore(self.read_memarg())
+          0x19 => I32AtomicStore8(self.read_memarg())
+          0x1A => I32AtomicStore16(self.read_memarg())
+          0x1B => I64AtomicStore8(self.read_memarg())
+          0x1C => I64AtomicStore16(self.read_memarg())
+          0x1D => I64AtomicStore32(self.read_memarg())
+          0x1E => I32AtomicRmwAdd(self.read_memarg())
+          0x1F => I64AtomicRmwAdd(self.read_memarg())
+          0x20 => I32AtomicRmw8AddU(self.read_memarg())
+          0x21 => I32AtomicRmw16AddU(self.read_memarg())
+          0x22 => I64AtomicRmw8AddU(self.read_memarg())
+          0x23 => I64AtomicRmw16AddU(self.read_memarg())
+          0x24 => I64AtomicRmw32AddU(self.read_memarg())
+          0x25 => I32AtomicRmwSub(self.read_memarg())
+          0x26 => I64AtomicRmwSub(self.read_memarg())
+          0x27 => I32AtomicRmw8SubU(self.read_memarg())
+          0x28 => I32AtomicRmw16SubU(self.read_memarg())
+          0x29 => I64AtomicRmw8SubU(self.read_memarg())
+          0x2A => I64AtomicRmw16SubU(self.read_memarg())
+          0x2B => I64AtomicRmw32SubU(self.read_memarg())
+          0x2C => I32AtomicRmwAnd(self.read_memarg())
+          0x2D => I64AtomicRmwAnd(self.read_memarg())
+          0x2E => I32AtomicRmw8AndU(self.read_memarg())
+          0x2F => I32AtomicRmw16AndU(self.read_memarg())
+          0x30 => I64AtomicRmw8AndU(self.read_memarg())
+          0x31 => I64AtomicRmw16AndU(self.read_memarg())
+          0x32 => I64AtomicRmw32AndU(self.read_memarg())
+          0x33 => I32AtomicRmwOr(self.read_memarg())
+          0x34 => I64AtomicRmwOr(self.read_memarg())
+          0x35 => I32AtomicRmw8OrU(self.read_memarg())
+          0x36 => I32AtomicRmw16OrU(self.read_memarg())
+          0x37 => I64AtomicRmw8OrU(self.read_memarg())
+          0x38 => I64AtomicRmw16OrU(self.read_memarg())
+          0x39 => I64AtomicRmw32OrU(self.read_memarg())
+          0x3A => I32AtomicRmwXor(self.read_memarg())
+          0x3B => I64AtomicRmwXor(self.read_memarg())
+          0x3C => I32AtomicRmw8XorU(self.read_memarg())
+          0x3D => I32AtomicRmw16XorU(self.read_memarg())
+          0x3E => I64AtomicRmw8XorU(self.read_memarg())
+          0x3F => I64AtomicRmw16XorU(self.read_memarg())
+          0x40 => I64AtomicRmw32XorU(self.read_memarg())
+          0x41 => I32AtomicRmwXchg(self.read_memarg())
+          0x42 => I64AtomicRmwXchg(self.read_memarg())
+          0x43 => I32AtomicRmw8XchgU(self.read_memarg())
+          0x44 => I32AtomicRmw16XchgU(self.read_memarg())
+          0x45 => I64AtomicRmw8XchgU(self.read_memarg())
+          0x46 => I64AtomicRmw16XchgU(self.read_memarg())
+          0x47 => I64AtomicRmw32XchgU(self.read_memarg())
+          0x48 => I32AtomicRmwCmpxchg(self.read_memarg())
+          0x49 => I64AtomicRmwCmpxchg(self.read_memarg())
+          0x4A => I32AtomicRmw8CmpxchgU(self.read_memarg())
+          0x4B => I32AtomicRmw16CmpxchgU(self.read_memarg())
+          0x4C => I64AtomicRmw8CmpxchgU(self.read_memarg())
+          0x4D => I64AtomicRmw16CmpxchgU(self.read_memarg())
+          0x4E => I64AtomicRmw32CmpxchgU(self.read_memarg())
+          _ =>
+            raise DecodeError(
+              "unsupported 0xFE sub-opcode \{sub} at \{self.pos}",
+            )
+        }
+      }
       _ => raise DecodeError("unsupported opcode 0x\{op} at \{self.pos}")
     }
     out.push(instr)
