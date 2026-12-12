@@ -491,3 +491,153 @@ export async function loadSplitAotModule({
     capabilities: detectAotHostCapabilities(),
   };
 }
+
+/**
+ * Opens the best available persistent disk backend according to user preference
+ * (`"auto" | "opfs" | "indexeddb" | "memory"`) and current environment support.
+ */
+export async function selectBestDiskBackend({
+  preferred = "auto",
+  filename = "kwdata.img",
+  dbName = "moon-linux-kwblk",
+  key = "kwdata",
+  initialBytes = new Uint8Array(64 * 1024),
+  env = globalThis,
+  dirHandle = null,
+  indexedDBImpl = env.indexedDB,
+} = {}) {
+  const caps = detectAotHostCapabilities(env);
+  const tryOpfs = async () =>
+    createOpfsDiskBackend(filename, { initialBytes, dirHandle });
+  const tryIdb = async () =>
+    createIdbDiskBackend(dbName, key, { initialBytes, indexedDBImpl });
+
+  if (preferred === "opfs") {
+    return tryOpfs();
+  }
+  if (preferred === "indexeddb") {
+    return tryIdb();
+  }
+  if (preferred === "memory") {
+    return createMemoryDiskBackend(initialBytes);
+  }
+  // Auto order: OPFS -> IndexedDB -> Memory
+  if (dirHandle || caps.opfs) {
+    try {
+      return await tryOpfs();
+    } catch {
+      // Fall through to IndexedDB / Memory
+    }
+  }
+  if (indexedDBImpl || caps.indexedDB) {
+    try {
+      return await tryIdb();
+    } catch {
+      // Fall through to Memory
+    }
+  }
+  return createMemoryDiskBackend(initialBytes);
+}
+
+/**
+ * Runs an end-to-end self-diagnostic of the AOT host runtime:
+ *   1. Host capability detection (JSPI, OPFS, IndexedDB, SharedArrayBuffer)
+ *   2. Multi-disk `kwblk` (`/dev/wda` RO + `/dev/wdb` RW) write-through + flush + readback
+ *   3. Cooperative JSPI task switch round-trip (`100n -> 200n -> 100n`)
+ */
+export async function runAotHostDiagnostics({
+  persistEnabled = true,
+  preferredBackend = "auto",
+  env = globalThis,
+  dirHandle = null,
+  indexedDBImpl = env.indexedDB,
+} = {}) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const capabilities = detectAotHostCapabilities(env);
+  const effectivePreferred = persistEnabled ? preferredBackend : "memory";
+  const kwdataBackend = await selectBestDiskBackend({
+    preferred: effectivePreferred,
+    filename: "moon-linux-kwdata-diag.img",
+    dbName: "moon-linux-kwblk-diag",
+    key: "kwdata-diag",
+    initialBytes: new Uint8Array(4096),
+    env,
+    dirHandle,
+    indexedDBImpl,
+  });
+
+  const kwblk = createPersistentKwBlk();
+  const wda = kwblk.attach("kwroot", createMemoryDiskBackend(new Uint8Array(1024)), {
+    readOnly: true,
+  });
+  const wdb = kwblk.attach("kwdata", kwdataBackend);
+
+  // Scatter-gather write + flush + readback on sector 1 (offset 512)
+  const mem = new Uint8Array(2048);
+  const dv = new DataView(mem.buffer);
+  const marker = `MOON_DIAG_${Math.floor(t0)}`;
+  const enc = new TextEncoder().encode(marker);
+  mem.set(enc, 256);
+
+  const writeReq = (devIdx, op, sector, nbytes, segs = []) => {
+    dv.setInt32(0, devIdx, true);
+    dv.setInt32(4, op, true);
+    dv.setBigInt64(8, BigInt(sector), true);
+    dv.setBigInt64(16, BigInt(nbytes), true);
+    dv.setInt32(24, segs.length, true);
+    for (let i = 0; i < segs.length; i++) {
+      dv.setBigInt64(32 + i * 16, BigInt(segs[i].addr), true);
+      dv.setBigInt64(40 + i * 16, BigInt(segs[i].len), true);
+    }
+  };
+
+  writeReq(wda, KWBLK_OP_WRITE, 0, enc.byteLength, [{ addr: 256, len: enc.byteLength }]);
+  const roRejected = kwblk.submit(mem, 0) === KWBLK_ERR_EIO;
+
+  writeReq(wdb, KWBLK_OP_WRITE, 1, enc.byteLength, [{ addr: 256, len: enc.byteLength }]);
+  const writeRc = kwblk.submit(mem, 0);
+  writeReq(wdb, KWBLK_OP_FLUSH, 0, 0);
+  const flushRc = kwblk.submit(mem, 0);
+  await kwblk.flushAll();
+
+  writeReq(wdb, KWBLK_OP_READ, 1, enc.byteLength, [{ addr: 512, len: enc.byteLength }]);
+  const readRc = kwblk.submit(mem, 0);
+  const readBack = new TextDecoder().decode(mem.subarray(512, 512 + enc.byteLength));
+  const kwblkOk = roRejected && writeRc === 0 && flushRc === 0 && readRc === 0 && readBack === marker;
+
+  if (typeof kwdataBackend.close === "function") {
+    kwdataBackend.close();
+  }
+
+  // Cooperative task switch round-trip
+  let forkedNext = 0n;
+  const switcher = createJspiSwitchHost({
+    env,
+    onFork: (prev, next) => {
+      forkedNext = next;
+      return switcher.switchTo(next, prev, 0, 1);
+    },
+  });
+  const resumedFrom = await switcher.switchTo(100n, 200n, 1, 0);
+  const switchOk = forkedNext === 200n && resumedFrom === 200n && switcher.switchCount === 2;
+
+  const elapsedMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+  return {
+    ok: kwblkOk && switchOk,
+    elapsedMs,
+    capabilities,
+    kwdata: {
+      persistEnabled,
+      preferredBackend,
+      activeBackend: kwdataBackend.kind,
+      sizeBytes: kwdataBackend.size,
+      roGuardOk: roRejected,
+      roundTripOk: kwblkOk,
+    },
+    switcher: {
+      jspiWrapped: switcher.jspiWrapped,
+      switches: switcher.switchCount,
+      roundTripOk: switchOk,
+    },
+  };
+}

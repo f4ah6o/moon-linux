@@ -14,6 +14,8 @@ import {
   createOpfsDiskBackend,
   createPersistentKwBlk,
   loadSplitAotModule,
+  runAotHostDiagnostics,
+  selectBestDiskBackend,
 } from "../../docs/aot-host.mjs";
 
 function writeReq(mem, reqPtr, { devIdx, op, sector, nbytes, segments = [] }) {
@@ -240,4 +242,25 @@ test("createJspiSwitchHost and loadSplitAotModule wire split ESM chunks and task
   assert.equal(rt.fn_sig_0[1](rt, 21), 43);
   assert.equal(host.kwblk.disks.length, 1);
   assert.equal(typeof host.hostBindings.unkernel_wasm_driver_block_submit, "function");
+});
+
+test("selectBestDiskBackend and runAotHostDiagnostics verify persistence toggle and round-trip", async () => {
+  const memBackend = await selectBestDiskBackend({
+    preferred: "auto",
+    initialBytes: new Uint8Array(1024),
+    env: {},
+  });
+  assert.equal(memBackend.kind, "memory");
+
+  const diagOff = await runAotHostDiagnostics({
+    persistEnabled: false,
+    preferredBackend: "opfs",
+    env: {},
+  });
+  assert.equal(diagOff.ok, true);
+  assert.equal(diagOff.kwdata.persistEnabled, false);
+  assert.equal(diagOff.kwdata.activeBackend, "memory");
+  assert.equal(diagOff.kwdata.roGuardOk, true);
+  assert.equal(diagOff.kwdata.roundTripOk, true);
+  assert.equal(diagOff.switcher.roundTripOk, true);
 });
