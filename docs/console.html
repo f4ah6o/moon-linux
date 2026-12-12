@@ -5,6 +5,78 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Core Linux Console — moon-linux</title>
   <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    .persist-ctrl {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 0.82rem;
+    }
+    .persist-ctrl label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .persist-ctrl select {
+      background: #0a101b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.22rem 0.45rem;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+    }
+    .diag-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+      margin-bottom: 0.7rem;
+    }
+    .diag-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.65rem;
+    }
+    .diag-label {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .diag-val {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      margin-top: 0.15rem;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .diag-val.ok { color: var(--green); }
+    .diag-val.warn { color: var(--warn); }
+    .diag-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      align-items: center;
+      margin-bottom: 0.65rem;
+    }
+    .diag-summary {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .stack-col {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+  </style>
 </head>
 <body>
   <header>
@@ -14,12 +86,14 @@
           <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
           <h1>🐧 Core Linux 7.x &amp; Offload コンソール</h1>
           <p class="sub">
-            ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-sql</code> を AF_VSOCK 経由で実行します。
+            ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-sql</code> / <code>moon-aot-info</code> を AF_VSOCK 経由で実行します。
           </p>
         </div>
         <div class="badges">
           <span class="badge" id="b-jspi">JSPI: ...</span>
           <span class="badge" id="b-coi">COI: ...</span>
+          <span class="badge" id="b-opfs">OPFS: ...</span>
+          <span class="badge" id="b-idb">IDB: ...</span>
         </div>
       </div>
     </div>
@@ -30,6 +104,18 @@
       <button class="btn primary" id="btn-boot-base">1. Linux 7.x を起動（軽量・数秒）</button>
       <button class="btn blue" id="btn-boot-alpine">Alpine Linux 3.24 を起動</button>
       <button class="btn ghost" id="btn-coi">ブラウザ分離 (COI) を有効化</button>
+      <div class="persist-ctrl">
+        <label for="chk-kwdata-persist">
+          <input type="checkbox" id="chk-kwdata-persist" checked />
+          <code>kwdata</code> 永続化
+        </label>
+        <select id="sel-kwdata-backend" aria-label="kwdata storage backend">
+          <option value="auto">Auto (OPFS→IDB)</option>
+          <option value="opfs">OPFS</option>
+          <option value="indexeddb">IndexedDB</option>
+          <option value="memory">Memory</option>
+        </select>
+      </div>
       <span class="status" id="status">未起動 — 上のボタンを押すと本物の Linux カーネルが起動します</span>
     </div>
 
@@ -53,6 +139,10 @@
               moon-wasm
               <small>ホスト上で Wasm を実行</small>
             </button>
+            <button class="cmd" data-cmd="moon-aot-info">
+              moon-aot-info
+              <small>AOT ホスト / kwdata 永続化状態を表示</small>
+            </button>
             <button class="cmd" data-cmd="time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | cksum' &amp;&amp; time sh -c 'dd if=/dev/zero bs=1M count=2 2>/dev/null | moon-crc32'">
               2 MiB のチェックサム計測
               <small>cksum と moon-crc32 の時間を比較</small>
@@ -66,30 +156,63 @@
 上の「1. Linux 7.x を起動」を押すと、ここに本物の Linux カーネルのブートログとシェルプロンプトが出ます。
 （※ WebAssembly JSPI 対応ブラウザが必要です）</pre>
           <div class="input-row">
-            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, echo hi | moon-crc32）" />
+            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, moon-aot-info, echo hi | moon-crc32）" />
             <button class="btn blue" id="btn-send">実行</button>
           </div>
         </div>
       </section>
 
-      <section class="pane">
-        <div class="pane-head">
-          <span>🔍 リアルタイム実行トレーサー</span>
-          <div class="legend">
-            <span style="color:var(--green);">■ Linux</span>
-            <span style="color:var(--blue);">■ MoonBit</span>
-            <span style="color:var(--purple);">■ Wasm</span>
+      <div class="stack-col">
+        <section class="pane">
+          <div class="pane-head">
+            <span>🧪 AOT ホスト &amp; kwblk 診断</span>
+            <span style="font-family:var(--mono);font-size:.74rem;color:var(--muted);">wasm2moon split-ESM</span>
           </div>
-        </div>
-        <div class="pane-body">
-          <div class="trace-list" id="trace-list" style="max-height:480px;">
-            <div class="trace-item">
-              <div class="trace-title">待機中</div>
-              <div class="trace-detail">Linux を起動してコマンドを実行すると、PID ごとのオフロード内訳がここにリアルタイム表示されます。</div>
+          <div class="pane-body">
+            <div class="diag-grid">
+              <div class="diag-card">
+                <div class="diag-label">JSPI / Task Switch</div>
+                <div class="diag-val" id="diag-jspi">計測待ち</div>
+              </div>
+              <div class="diag-card">
+                <div class="diag-label">kwdata 永続化</div>
+                <div class="diag-val" id="diag-kwdata">待機中</div>
+              </div>
+              <div class="diag-card">
+                <div class="diag-label">Storage APIs</div>
+                <div class="diag-val" id="diag-storage">検出中...</div>
+              </div>
+              <div class="diag-card">
+                <div class="diag-label">最終自己診断</div>
+                <div class="diag-val" id="diag-result">未実行</div>
+              </div>
+            </div>
+            <div class="diag-actions">
+              <button class="btn purple" id="btn-aot-diag">AOT / kwblk 自己診断を実行</button>
+              <span class="diag-summary" id="diag-summary"></span>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        <section class="pane">
+          <div class="pane-head">
+            <span>🔍 リアルタイム実行トレーサー</span>
+            <div class="legend">
+              <span style="color:var(--green);">■ Linux</span>
+              <span style="color:var(--blue);">■ MoonBit</span>
+              <span style="color:var(--purple);">■ Wasm</span>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="trace-list" id="trace-list" style="max-height:360px;">
+              <div class="trace-item">
+                <div class="trace-title">待機中</div>
+                <div class="trace-detail">Linux を起動してコマンドを実行すると、PID ごとのオフロード内訳がここにリアルタイム表示されます。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
 
@@ -97,14 +220,108 @@
     import { bootRealLinux, writeLinux } from "./unkernel-bridge.mjs";
     import { createTerminalLogFilter } from "./terminal-log.mjs";
     import { bindBoot, initCapabilityBadges, bindCoiButton, loadMoonHandlers, addTraceItem } from "./demos-common.mjs";
+    import { detectAotHostCapabilities, runAotHostDiagnostics } from "./aot-host.mjs";
 
     initCapabilityBadges();
     bindCoiButton();
+
+    const STORAGE_KEY_PERSIST = "moon-linux:kwdata-persist";
+    const STORAGE_KEY_BACKEND = "moon-linux:kwdata-backend";
 
     const term = document.getElementById("term");
     const statusEl = document.getElementById("status");
     const traceList = document.getElementById("trace-list");
     const cmdInput = document.getElementById("cmd-input");
+    const chkPersist = document.getElementById("chk-kwdata-persist");
+    const selBackend = document.getElementById("sel-kwdata-backend");
+    const diagJspi = document.getElementById("diag-jspi");
+    const diagKwdata = document.getElementById("diag-kwdata");
+    const diagStorage = document.getElementById("diag-storage");
+    const diagResult = document.getElementById("diag-result");
+    const diagSummary = document.getElementById("diag-summary");
+    const btnDiag = document.getElementById("btn-aot-diag");
+
+    const caps = detectAotHostCapabilities();
+    let lastDiag = null;
+
+    const setBadge = (id, label, ok) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = `${label}: ${ok ? "OK" : "OFF"}`;
+      el.className = `badge ${ok ? "ok" : "warn"}`;
+    };
+    setBadge("b-opfs", "OPFS", caps.opfs);
+    setBadge("b-idb", "IDB", caps.indexedDB);
+
+    try {
+      const savedPersist = localStorage.getItem(STORAGE_KEY_PERSIST);
+      if (savedPersist !== null) chkPersist.checked = savedPersist === "1";
+      const savedBackend = localStorage.getItem(STORAGE_KEY_BACKEND);
+      if (savedBackend) selBackend.value = savedBackend;
+    } catch {
+      // Ignore storage access restrictions
+    }
+
+    const syncPersistUi = () => {
+      selBackend.disabled = !chkPersist.checked;
+      try {
+        localStorage.setItem(STORAGE_KEY_PERSIST, chkPersist.checked ? "1" : "0");
+        localStorage.setItem(STORAGE_KEY_BACKEND, selBackend.value);
+      } catch {
+        // Ignore storage access restrictions
+      }
+      diagJspi.textContent = caps.jspi ? "Suspending Ready" : "Async Fallback";
+      diagJspi.className = `diag-val ${caps.jspi ? "ok" : "warn"}`;
+      diagStorage.textContent = `OPFS:${caps.opfs ? (caps.opfsSync ? "sync" : "async") : "off"} / IDB:${caps.indexedDB ? "on" : "off"} / SAB:${caps.sharedArrayBuffer ? "on" : "off"}`;
+      const modeText = chkPersist.checked
+        ? `ON (${selBackend.value})`
+        : "OFF (ephemeral memory)";
+      diagKwdata.textContent = lastDiag
+        ? `${modeText} → ${lastDiag.kwdata.activeBackend}`
+        : modeText;
+      diagKwdata.className = `diag-val ${chkPersist.checked ? "ok" : ""}`;
+    };
+
+    chkPersist.addEventListener("change", syncPersistUi);
+    selBackend.addEventListener("change", syncPersistUi);
+    syncPersistUi();
+
+    const runDiagnostics = async () => {
+      btnDiag.disabled = true;
+      diagResult.textContent = "実行中...";
+      diagResult.className = "diag-val";
+      try {
+        const res = await runAotHostDiagnostics({
+          persistEnabled: chkPersist.checked,
+          preferredBackend: selBackend.value,
+        });
+        lastDiag = res;
+        syncPersistUi();
+        diagResult.textContent = res.ok
+          ? `PASS (${res.elapsedMs.toFixed(1)} ms)`
+          : "FAIL";
+        diagResult.className = `diag-val ${res.ok ? "ok" : "warn"}`;
+        diagSummary.textContent = `backend=${res.kwdata.activeBackend}, kwblk_ro=${res.kwdata.roGuardOk ? "ok" : "ng"}, switch=${res.switcher.switches}回`;
+        addTraceItem(traceList, {
+          layer: "wasm",
+          title: `AOT Host Self-Diagnostic (${res.ok ? "PASS" : "FAIL"})`,
+          detail: `backend=${res.kwdata.activeBackend} (${res.kwdata.sizeBytes} B) | kwblk=${res.kwdata.roundTripOk ? "ok" : "ng"} | switch=${res.switcher.roundTripOk ? "ok" : "ng"} | ${res.elapsedMs.toFixed(1)} ms`,
+        });
+      } catch (err) {
+        diagResult.textContent = "ERROR";
+        diagResult.className = "diag-val warn";
+        diagSummary.textContent = err.message;
+        addTraceItem(traceList, {
+          layer: "host",
+          title: "AOT Diagnostic Error",
+          detail: err.message,
+        });
+      } finally {
+        btnDiag.disabled = false;
+      }
+    };
+
+    btnDiag.addEventListener("click", runDiagnostics);
 
     const start = async (distroName) => {
       term.textContent = "";
@@ -116,6 +333,30 @@
           distroName,
           memoryMiB: distroName === "alpine" ? 256 : 128,
           moonHandlers,
+          extraCommands: {
+            "moon-aot-info": async () => {
+              const res = await runAotHostDiagnostics({
+                persistEnabled: chkPersist.checked,
+                preferredBackend: selBackend.value,
+              });
+              lastDiag = res;
+              syncPersistUi();
+              diagResult.textContent = res.ok
+                ? `PASS (${res.elapsedMs.toFixed(1)} ms)`
+                : "FAIL";
+              diagResult.className = `diag-val ${res.ok ? "ok" : "warn"}`;
+              return [
+                "moon-linux AOT Host Diagnostics",
+                `  jspi       : ${res.capabilities.jspi}`,
+                `  opfs       : ${res.capabilities.opfs} (sync=${res.capabilities.opfsSync})`,
+                `  indexedDB  : ${res.capabilities.indexedDB}`,
+                `  kwdata     : persist=${res.kwdata.persistEnabled} backend=${res.kwdata.activeBackend} (${res.kwdata.sizeBytes} B)`,
+                `  kwblk_test : ${res.kwdata.roundTripOk ? "PASS" : "FAIL"} (ro_guard=${res.kwdata.roGuardOk})`,
+                `  task_switch: ${res.switcher.roundTripOk ? "PASS" : "FAIL"} (${res.switcher.switches} switches)`,
+                `  elapsed_ms : ${res.elapsedMs.toFixed(2)}`,
+              ].join("\n") + "\n";
+            },
+          },
           onStatus: (s) => { statusEl.textContent = s; },
           onTrace: (ev) => addTraceItem(traceList, ev),
           onOutput: (chunk) => {
