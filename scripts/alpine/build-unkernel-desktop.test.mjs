@@ -12,8 +12,11 @@ import {
   patchPreviewTs,
   patchSdkTs,
   patchSwTs,
+  generateStaticViteConfig,
   patchVmSwJs,
+  patchWaylandTs,
   resolveWasm2MoonKernelUrl,
+  resolveWasm2MoonWlandUrl,
 } from "../build-unkernel-desktop.mjs";
 
 test("normalizeBase and resolveWasm2MoonKernelUrl compute subpath URLs", () => {
@@ -21,6 +24,7 @@ test("normalizeBase and resolveWasm2MoonKernelUrl compute subpath URLs", () => {
   assert.equal(normalizeBase("/moon-linux/unkernel/"), "/moon-linux/unkernel/");
   assert.equal(normalizeBase("/"), "/");
   assert.equal(resolveWasm2MoonKernelUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kernel/");
+  assert.equal(resolveWasm2MoonWlandUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-wland/");
 });
 
 test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", () => {
@@ -67,12 +71,25 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
   assert.match(sdkTs, /installWasm2MoonRuntime/);
   assert.match(sdkTs, /loadWasm2MoonKernel/);
   assert.match(sdkTs, /worker: false/);
+  assert.ok(sdkTs.indexOf("export function createKernel") < sdkTs.indexOf("export async function checkSupport"));
 
   const mainTsx = patchMainTsx('ui.stage("preflight", "done", "JSPI, BigInt");');
   assert.match(mainTsx, /wasm2moon Split-ESM \(No Wasm, No JSPI\)/);
 
-  const aotHost = patchAotHostForVite('import(new URL("index.mjs", base).href),');
+  const waylandTs = patchWaylandTs(
+    'const [W, { default: wasm }, km] = await Promise.all([import("wland/client"), import("wland/wland.wasm?url"), initialKeymap(log)]);',
+    "/moon-linux/unkernel/",
+  );
+  assert.doesNotMatch(waylandTs, /wland\.wasm\?url/);
+  assert.match(waylandTs, /loadWasm2MoonSyncModule/);
+  assert.match(waylandTs, /\/moon-linux\/vendor\/wasm2moon-wland\//);
+
+  const aotHost = patchAotHostForVite('import(new URL("index.mjs", base).href),\nconst fs = await import("node:fs/promises");');
   assert.match(aotHost, /@vite-ignore/);
+  assert.doesNotMatch(aotHost, /import\("node:fs\/promises"\)/);
+
+  const viteCfg = generateStaticViteConfig("/moon-linux/unkernel/");
+  assert.match(viteCfg, /wland\.wasm/);
 
   const vmSwJs = patchVmSwJs([
     'const PREVIEW_RE = /^\\/vm\\/([A-Za-z0-9_-]{1,64})\\/(\\d{1,5})(\\/.*)?$/;',
