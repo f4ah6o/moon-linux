@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>moon-node ハイブリッド実行プレイグラウンド — moon-linux</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .tier-card {
+      background: #0a101b;
+      border: 1px solid #1b283d;
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      font-size: 0.8rem;
+    }
+    .tier-card strong {
+      display: block;
+      margin-bottom: 0.25rem;
+      color: var(--text);
+    }
+    .tier-card span {
+      color: var(--muted);
+    }
+    .snap-box {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+      background: #0a101b;
+      border: 1px dashed #2b4163;
+      border-radius: 10px;
+      padding: 0.65rem 0.85rem;
+      margin-bottom: 0.85rem;
+      font-size: 0.8rem;
+    }
+    .trace-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+    .trace-item {
+      background: #0a101b;
+      border: 1px solid #1b283d;
+      border-left: 3px solid var(--blue);
+      border-radius: 8px;
+      padding: 0.5rem 0.7rem;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+    }
+    .trace-item.wasm { border-left-color: #a855f7; }
+    .trace-item.moonbit { border-left-color: var(--green); }
+    .trace-item .detail { color: var(--muted); margin-top: 0.2rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <div>
+          <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
+          <h1>🟢 moon-node ハイブリッド実行プレイグラウンド</h1>
+          <p class="sub">
+            実 Linux 7.x シェルから <strong>Tier 1</strong>（ホスト JS / Web Crypto / CompressionStream への <code>AF_VSOCK</code> オフロード）、<strong>Tier 2</strong>（ホスト <code>WebAssembly</code> キャッシュ直結）、さらに <strong>Tier 3</strong>（<code>node-probe.mjs --snapshot</code> で生成した実 Node.js Zygote スナップショット復元）を組み合わせて実行・計測できます。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge" id="b-engine">Engine: ...</span>
+          <span class="badge" id="b-jspi">JSPI: ...</span>
+          <span class="badge" id="b-coi">COI: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="tier-grid">
+      <div class="tier-card">
+        <strong>Tier 1 — Host JS / Crypto / Zlib (AF_VSOCK)</strong>
+        <span><code>moon-node-eval</code> / <code>moon-node-crypto</code> / <code>moon-node-zlib</code> をブラウザネイティブ JIT・Web Crypto・CompressionStream で即実行。</span>
+      </div>
+      <div class="tier-card">
+        <strong>Tier 2 — Host WebAssembly 直結</strong>
+        <span><code>moon-node-wasm</code> が <code>.wasm</code> を SHA-256 キャッシュ付きでホスト Wasm エンジンに直接委譲（ゲスト内 Wasm 比 12.5x 高速）。</span>
+      </div>
+      <div class="tier-card">
+        <strong>Tier 3 — 実 Node.js Zygote スナップショット</strong>
+        <span><code>node scripts/alpine/node-probe.mjs --snapshot node-zygote.snap</code> のスナップショットを読み込むと、実 Node.js v24 を <code>127.0.0.1:18080</code> で即時利用可能。</span>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot">1. Linux 7.x を起動</button>
+      <button class="btn ghost" id="btn-coi">COI 有効化</button>
+      <span class="status" id="status">未起動</span>
+    </div>
+
+    <div class="snap-box">
+      <span>📦 オプション（Tier 3）: Zygote スナップショット (<code>.snap</code>) を選択してから起動すると実 Node.js 常駐状態で復元します</span>
+      <input type="file" id="snap-input" accept=".snap,.bin" />
+      <span id="snap-label" style="color:var(--muted);">未選択（ベース Linux 7.x で起動）</span>
+    </div>
+
+    <div class="split">
+      <section class="pane">
+        <div class="pane-head">
+          <span>🐧 Linux 7.x シェル（<code>moon-node-*</code> コマンド登録済み）</span>
+          <span class="badge ok">AF_VSOCK Hybrid</span>
+        </div>
+        <div class="pane-body">
+          <div class="quick-cmds">
+            <button class="cmd" data-cmd="moon-node-eval -e 'const t0=performance.now(); const s=new Uint8Array(500001); let c=0; for(let i=2;i<=500000;i++){if(!s[i]){c++;for(let j=i*i;j<=500000;j+=i)s[j]=1;}} console.log({primes:c, ms:+(performance.now()-t0).toFixed(2)});'">
+              Tier 1: 素数篩 50 万件 (Host JIT)
+              <small>moon-node-eval でブラウザ JIT を直接実行</small>
+            </button>
+            <button class="cmd" data-cmd="printf 'moon-node hybrid offload' | moon-node-crypto sha256">
+              Tier 1: SHA-256 (Web Crypto)
+              <small>moon-node-crypto でホスト暗号 API にオフロード</small>
+            </button>
+            <button class="cmd" data-cmd="printf 'hello moon-node %.0s' 1 2 3 4 5 6 7 8 | moon-node-zlib gzip --base64 | moon-node-zlib gunzip --base64">
+              Tier 1: gzip → gunzip 往復
+              <small>CompressionStream / DecompressionStream 連携</small>
+            </button>
+            <button class="cmd" data-cmd="printf '\000asm\001\000\000\000\001\007\001\140\002\177\177\001\177\003\002\001\000\007\007\001\003add\000\000\012\011\001\007\000 \000 \001j\013' | moon-node-wasm add 19 23">
+              Tier 2: Host Wasm 直結 (add 19 23)
+              <small>2 回目以降は SHA-256 モジュールキャッシュヒット</small>
+            </button>
+            <button class="cmd" data-cmd='printf "{\"op\":\"ping\"}\n" | nc 127.0.0.1 18080'>
+              Tier 3: Zygote 実 Node.js ping
+              <small>Zygote スナップショット復元後に利用可能</small>
+            </button>
+          </div>
+
+          <pre class="term" id="term">「1. Linux 7.x を起動」を押すと、moon-node-eval / moon-node-crypto / moon-node-zlib / moon-node-wasm が即座に使えます。</pre>
+
+          <div class="input-row">
+            <input class="cmd-input" id="cmd-input" placeholder="Linux コマンド（例: moon-node-eval -e 'return 6 * 7'）" />
+            <button class="btn blue" id="btn-send">実行</button>
+          </div>
+          <div class="helper-keys" id="helper-keys">
+            <button data-ins="moon-node-eval -e ''">moon-node-eval</button>
+            <button data-ins=" | moon-node-crypto sha256">sha256</button>
+            <button data-ins=" | moon-node-zlib gzip --base64">gzip</button>
+            <button data-ins=" | moon-node-wasm ">wasm</button>
+            <button data-raw="\u0003">Ctrl+C</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head">
+          <span>⚡ AF_VSOCK レイテンシトレース</span>
+          <span class="badge blue" id="trace-count">0 events</span>
+        </div>
+        <div class="pane-body">
+          <div class="trace-list" id="trace-list">
+            <div style="color:var(--muted);font-size:.82rem;">コマンドを実行すると、ゲスト PID・オフロード層・所要時間がここに記録されます。</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { bootRealLinux, writeLinux, writeLinuxRaw } from "./unkernel-bridge.mjs";
+    import { selectKernelEngine } from "./moon-node-runtime.mjs";
+    import { createTerminalLogFilter } from "./terminal-log.mjs";
+    import {
+      bindBoot,
+      initCapabilityBadges,
+      bindCoiButton,
+      loadMoonHandlers,
+      escapeHtml,
+    } from "./demos-common.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const engineChoice = selectKernelEngine();
+    const engineBadge = document.getElementById("b-engine");
+    engineBadge.textContent = `Recommended: ${engineChoice.engine}`;
+    engineBadge.classList.add(engineChoice.jspi ? "ok" : "blue");
+
+    const term = document.getElementById("term");
+    const statusEl = document.getElementById("status");
+    const cmdInput = document.getElementById("cmd-input");
+    const traceList = document.getElementById("trace-list");
+    const traceCountEl = document.getElementById("trace-count");
+    const snapInput = document.getElementById("snap-input");
+    const snapLabel = document.getElementById("snap-label");
+
+    let snapshotBytes = null;
+    let traceCount = 0;
+
+    snapInput.addEventListener("change", async () => {
+      const file = snapInput.files?.[0];
+      if (!file) {
+        snapshotBytes = null;
+        snapLabel.textContent = "未選択（ベース Linux 7.x で起動）";
+        return;
+      }
+      snapshotBytes = new Uint8Array(await file.arrayBuffer());
+      snapLabel.textContent = `選択済み: ${file.name} (${(snapshotBytes.byteLength / 1048576).toFixed(1)} MiB)`;
+    });
+
+    function appendTrace(ev) {
+      if (traceCount === 0) traceList.innerHTML = "";
+      traceCount += 1;
+      traceCountEl.textContent = `${traceCount} events`;
+      const row = document.createElement("div");
+      row.className = `trace-item ${ev.layer || ""}`;
+      row.innerHTML = `<div><strong>${escapeHtml(ev.title || "")}</strong></div><div class="detail">${escapeHtml(ev.detail || "")}</div>`;
+      traceList.prepend(row);
+    }
+
+    const start = async () => {
+      term.textContent = "";
+      const filterOutput = createTerminalLogFilter();
+      try {
+        const moonHandlers = await loadMoonHandlers();
+        await bootRealLinux({
+          distroName: snapshotBytes ? "alpine" : "none",
+          memoryMiB: snapshotBytes ? 1024 : 192,
+          snapshotBytes,
+          moonHandlers,
+          onStatus: (s) => { statusEl.textContent = s; },
+          onTrace: appendTrace,
+          onOutput: (chunk) => {
+            term.textContent += filterOutput(chunk);
+            term.scrollTop = term.scrollHeight;
+          },
+        });
+      } catch (e) {
+        statusEl.textContent = "起動エラー";
+        term.textContent += `\n[ERROR] ${e.message}\n`;
+      }
+    };
+
+    const sendCmd = (cmd) => {
+      if (!cmd.trim()) return;
+      if (!writeLinux(cmd)) {
+        term.textContent += "\n[未起動] 先に「1. Linux 7.x を起動」を押してください。\n";
+      }
+    };
+
+    bindBoot("btn-boot", start);
+    document.getElementById("btn-send").addEventListener("click", () => {
+      sendCmd(cmdInput.value);
+      cmdInput.value = "";
+    });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        sendCmd(cmdInput.value);
+        cmdInput.value = "";
+      }
+    });
+    document.querySelectorAll("button.cmd").forEach((btn) => {
+      btn.addEventListener("click", () => sendCmd(btn.dataset.cmd));
+    });
+    document.querySelectorAll("#helper-keys button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.raw) {
+          writeLinuxRaw(JSON.parse(`"${btn.dataset.raw}"`));
+        } else if (btn.dataset.ins) {
+          cmdInput.value += btn.dataset.ins;
+          cmdInput.focus();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

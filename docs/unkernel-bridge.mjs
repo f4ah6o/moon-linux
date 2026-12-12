@@ -4,6 +4,7 @@
 // so `unkernel.wasm` is NOT executed in the browser and WebAssembly JSPI is NOT required.
 
 import { executeMoonSql, runSqlBenchmark, BENCH_WORKLOADS } from "./moon-sql-runtime.mjs";
+import { createMoonNodeCommands } from "./moon-node-runtime.mjs";
 import { installWasm2MoonRuntime, loadWasm2MoonKernel } from "./aot-host.mjs";
 
 const vendor = new URL("./vendor/unkernel/", import.meta.url);
@@ -215,6 +216,7 @@ async function startKernel({
       ];
       return lines.join("\n") + "\n";
     },
+    ...createMoonNodeCommands({ onTrace }),
     ...extraCommands,
   };
 

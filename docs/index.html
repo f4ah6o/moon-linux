@@ -173,15 +173,28 @@
 
   <main>
     <div class="filters" id="filters">
-      <button class="chip active" data-filter="all">すべて (9)</button>
+      <button class="chip active" data-filter="all">すべて (10)</button>
       <button class="chip" data-filter="sql">SQL × Linux (6)</button>
       <button class="chip" data-filter="bench">ベンチマーク (1)</button>
-      <button class="chip" data-filter="tool">実用ツール (5)</button>
-      <button class="chip" data-filter="core">コアコンソール / AOT (2)</button>
+      <button class="chip" data-filter="tool">実用ツール (6)</button>
+      <button class="chip" data-filter="core">コアコンソール / AOT (3)</button>
       <button class="chip" data-filter="desktop">デスクトップ (1)</button>
     </div>
 
     <section class="catalog-grid" id="catalog-grid">
+      <article class="card" data-cats="tool core">
+        <div class="card-top">
+          <span class="card-icon">🟢</span>
+          <div class="card-tags"><span class="tag linux">Real Node.js</span><span class="tag wasm">Host Wasm</span><span class="tag sql">AF_VSOCK</span></div>
+        </div>
+        <h2>moon-node — 3 層ハイブリッド Node.js プレイグラウンド</h2>
+        <p>実 Linux 7.x 上で <code>moon-node-eval</code> / <code>moon-node-crypto</code> / <code>moon-node-zlib</code>（Tier 1: ホスト JS/Web Crypto/CompressionStream）、<code>moon-node-wasm</code>（Tier 2: キャッシュ付きホスト Wasm 直結）、および <code>node-probe.mjs --snapshot</code> で生成した実 Node.js v24 Zygote スナップショット復元（Tier 3）を組み合わせて実行・計測できます。</p>
+        <div class="card-snippet">moon-node-eval / moon-node-crypto / moon-node-zlib / moon-node-wasm + Zygote .snap</div>
+        <div class="card-footer">
+          <span class="card-meta">3-Tier Hybrid · <a href="./benchmarks/node-baseline.md" style="color:var(--muted);">Baseline</a></span>
+          <a class="btn primary" href="./node-playground.html">moon-node を開く →</a>
+        </div>
+      </article>
       <article class="card" data-cats="tool core">
         <div class="card-top">
           <span class="card-icon">🪟</span>
