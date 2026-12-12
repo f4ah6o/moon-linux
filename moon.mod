@@ -1,26 +1,19 @@
-// Learn more about moon.mod configuration:
-// https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html
-//
-// To add a dependency, run this command in your terminal:
-//   moon add moonbitlang/x
-//
-// Or manually declare it in `import`, for example:
-// import {
-//   "moonbitlang/x@0.4.6",
-// }
-
 name = "f4ah6o/moon-linux"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.mbt.md"
 
-repository = ""
+repository = "https://github.com/f4ah6o/moon-linux"
 
 license = "Apache-2.0"
 
-keywords = [ ]
+keywords = [ "linux", "wasm2moon", "aot", "unkernel", "moonbit" ]
 
 preferred_target = "wasm"
 
-description = ""
+description = "Pure MoonBit Linux machine runtime powered by wasm2moon AOT transpilation (Native & Split-ESM JS)"
+
+import {
+  "f4ah6o/wasm2moon@0.1.0",
+}

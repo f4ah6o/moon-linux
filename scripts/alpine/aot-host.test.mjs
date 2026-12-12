@@ -13,6 +13,13 @@ import {
   createMemoryDiskBackend,
   createOpfsDiskBackend,
   createPersistentKwBlk,
+  createVsockHost,
+  VSOCK_IRQ_BIT,
+  VSOCK_OP_REQUEST,
+  VSOCK_OP_RESPONSE,
+  VSOCK_OP_RW,
+  VSOCK_OP_SHUTDOWN,
+  VSOCK_SHUTDOWN_SEND,
   loadSplitAotModule,
   runAotHostDiagnostics,
   selectBestDiskBackend,
@@ -263,4 +270,52 @@ test("selectBestDiskBackend and runAotHostDiagnostics verify persistence toggle 
   assert.equal(diagOff.kwdata.roGuardOk, true);
   assert.equal(diagOff.kwdata.roundTripOk, true);
   assert.equal(diagOff.switcher.roundTripOk, true);
+});
+
+test("createVsockHost streams moon-crc32 (1001), moon-info (1002), moon-rle (1003), and wires loadSplitAotModule", async () => {
+  const mem = new Uint8Array(65536);
+  const dv = new DataView(mem.buffer);
+  const irqAddr = 16;
+  const hdrAddr = 64;
+  const dataAddr = 128;
+  const rxAddr = 512;
+
+  const writeHdr = (srcPort, dstPort, len, op, flags = 0) => {
+    mem.fill(0, hdrAddr, hdrAddr + 44);
+    dv.setInt32(hdrAddr + 16, srcPort, true);
+    dv.setInt32(hdrAddr + 20, dstPort, true);
+    dv.setInt32(hdrAddr + 24, len, true);
+    dv.setUint16(hdrAddr + 28, 1, true);
+    dv.setUint16(hdrAddr + 30, op, true);
+    dv.setInt32(hdrAddr + 32, flags, true);
+  };
+
+  const vsock = createVsockHost();
+  writeHdr(41000, 1001, 0, VSOCK_OP_REQUEST);
+  assert.equal(vsock.send(mem, hdrAddr, 0, 0, irqAddr), 0);
+  assert.notEqual(dv.getInt32(irqAddr, true) & VSOCK_IRQ_BIT, 0);
+  assert.equal(vsock.recv(mem, rxAddr, 256), 44);
+  assert.equal(dv.getUint16(rxAddr + 30, true), VSOCK_OP_RESPONSE);
+
+  const payload = new TextEncoder().encode("123456789");
+  mem.set(payload, dataAddr);
+  writeHdr(41000, 1001, payload.byteLength, VSOCK_OP_RW);
+  vsock.send(mem, hdrAddr, dataAddr, payload.byteLength, irqAddr);
+  vsock.recv(mem, rxAddr, 256); // credit update
+
+  writeHdr(41000, 1001, 0, VSOCK_OP_SHUTDOWN, VSOCK_SHUTDOWN_SEND);
+  vsock.send(mem, hdrAddr, 0, 0, irqAddr);
+  const n = vsock.recv(mem, rxAddr, 256);
+  assert.equal(n, 44 + 9);
+  assert.equal(new TextDecoder().decode(mem.subarray(rxAddr + 44, rxAddr + 44 + 9)), "cbf43926\n");
+  vsock.recv(mem, rxAddr, 256); // shutdown
+
+  // Verify loadSplitAotModule exposes vsock hostBindings
+  const rt = { g_3: 16, fn_sig_0: [] };
+  const host = await loadSplitAotModule({
+    splitModule: { chunks: {}, registerAll() {} },
+    rt,
+  });
+  assert.equal(typeof host.hostBindings.unkernel_wasm_driver_vsock_send, "function");
+  assert.equal(typeof host.hostBindings.unkernel_wasm_driver_vsock_recv, "function");
 });

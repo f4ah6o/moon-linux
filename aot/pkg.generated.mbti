@@ -1,0 +1,121 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/aot"
+
+import {
+  "f4ah6o/wasm2moon",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const VSOCK_BUF_ALLOC : Int32 = 262144
+
+pub const VSOCK_GUEST_CID : Int64 = 3
+
+pub const VSOCK_HOST_CID : Int64 = 2
+
+pub const VSOCK_IRQ_BIT : Int32 = 64
+
+pub const VSOCK_OP_CREDIT_REQUEST : Int32 = 7
+
+pub const VSOCK_OP_CREDIT_UPDATE : Int32 = 6
+
+pub const VSOCK_OP_REQUEST : Int32 = 1
+
+pub const VSOCK_OP_RESPONSE : Int32 = 2
+
+pub const VSOCK_OP_RST : Int32 = 3
+
+pub const VSOCK_OP_RW : Int32 = 5
+
+pub const VSOCK_OP_SHUTDOWN : Int32 = 4
+
+pub const VSOCK_PORT_CRC32 : Int32 = 1001
+
+pub const VSOCK_PORT_ECHO : Int32 = 1000
+
+pub const VSOCK_PORT_INFO : Int32 = 1002
+
+pub const VSOCK_PORT_RLE : Int32 = 1003
+
+pub const VSOCK_SHUTDOWN_RCV : Int32 = 1
+
+pub const VSOCK_SHUTDOWN_SEND : Int32 = 2
+
+pub const VSOCK_TYPE_STREAM : Int32 = 1
+
+pub const WASI_EAGAIN : Int32 = 6
+
+pub const WASI_EBADF : Int32 = 8
+
+pub const WASI_ENOENT : Int32 = 44
+
+pub const WASI_ESUCCESS : Int32 = 0
+
+pub fn emit_unkernel_boot_harness(String) -> Array[@wasm2moon.GeneratedFile]
+
+pub fn inspect_wasm(Bytes) -> String raise AotError
+
+pub fn is_unkernel_module(@wasm2moon.WasmModule) -> Bool
+
+pub fn transpile_kernel(Bytes, config? : KernelAotConfig, force_boot_harness? : Bool) -> KernelAotBundle raise AotError
+
+pub fn transpile_wasm_module(Bytes, mod_name? : String, inline_data? : Bool) -> KernelAotBundle raise AotError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub suberror AotError {
+  DecodeFailed(String)
+  TranspileFailed(String)
+}
+pub fn AotError::to_string(Self) -> String
+
+// Types and methods
+pub(all) struct KernelAotBundle {
+  summary : String
+  stats : @wasm2moon.TranspileStats
+  files : Array[@wasm2moon.GeneratedFile]
+  data_bin : Bytes?
+  is_unkernel_kernel : Bool
+}
+
+pub(all) struct KernelAotConfig {
+  mod_name : String
+  chunk_size : Int32
+  external_data_threshold : Int32
+  enable_dce : Bool
+  override_funcs : Array[String]
+  drop_overridden_bodies : Bool
+  emit_boot_harness : Bool
+}
+pub fn KernelAotConfig::default(mod_name? : String) -> Self
+
+pub struct VsockHost {
+  // private fields
+}
+pub fn VsockHost::has_rx(Self) -> Bool
+pub fn VsockHost::new(runtime_label? : String) -> Self
+pub fn VsockHost::recv(Self, FixedArray[Byte], Int32, Int32) -> Int32
+pub fn VsockHost::register_service(Self, Int32, (Bytes) -> Bytes) -> Unit
+pub fn VsockHost::rx_len(Self) -> Int32
+pub fn VsockHost::send(Self, FixedArray[Byte], Int32, Int32, Int32, Int32) -> Int32
+
+pub struct WasiBootState {
+  argv : Array[Bytes]
+  initrd : Bytes
+  mut initrd_open : Bool
+  mut initrd_pos : Int32
+  mut rng_state : Int64
+}
+pub fn WasiBootState::args_get(Self, FixedArray[Byte], Int32, Int32) -> Int32
+pub fn WasiBootState::args_sizes_get(Self, FixedArray[Byte], Int32, Int32) -> Int32
+pub fn WasiBootState::fd_close(Self, Int32) -> Int32
+pub fn WasiBootState::fd_filestat_get(Self, FixedArray[Byte], Int32, Int32) -> Int32
+pub fn WasiBootState::fd_prestat_get(Self, FixedArray[Byte], Int32, Int32) -> Int32
+pub fn WasiBootState::fd_read_initrd(Self, FixedArray[Byte], Int32, Int32, Int32, Int32) -> Int32
+pub fn WasiBootState::new(Bytes, cmdline? : String, rng_seed? : Int64) -> Self
+pub fn WasiBootState::path_open_initrd(Self, FixedArray[Byte], Int32, Int32, Int32, Int32) -> Int32
+pub fn WasiBootState::random_get(Self, FixedArray[Byte], Int32, Int32) -> Int32
+
+// Type aliases
+
+// Traits

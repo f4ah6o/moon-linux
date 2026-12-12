@@ -138,3 +138,22 @@ pub fn demo_k3s_snapshot_info() -> String {
   let _ = @net.Network::new()
   "k3s server --disable=traefik,servicelb,metrics-server --flannel-backend=none"
 }
+
+///|
+/// Transpiles the sample Wasm pod into Pure MoonBit source via `f4ah6o/wasm2moon`
+/// right inside the browser/JS demo bundle.
+pub fn demo_transpile_wasm_pod() -> String {
+  let bundle = @aot.transpile_wasm_module(
+    sample_wasm_pod(),
+    mod_name="f4ah6o/moon-wasm-pod-aot",
+  ) catch {
+    err => return "wasm2moon error: " + err.to_string()
+  }
+  "wasm2moon AOT: " +
+  bundle.summary +
+  " -> " +
+  bundle.files.length().to_string() +
+  " MoonBit files (" +
+  bundle.stats.num_chunks.to_string() +
+  " chunk)"
+}

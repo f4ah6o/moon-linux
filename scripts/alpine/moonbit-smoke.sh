@@ -7,4 +7,6 @@ if [ ! -d scripts/alpine/node_modules/unkernel ]; then
 fi
 build_dir="_build/alpine-smoke"
 moon build --target js --target-dir "$build_dir" cmd/alpine
-exec node --import ./scripts/alpine/bridge.mjs "$build_dir/js/debug/build/cmd/alpine/alpine.js"
+alpine_js="$build_dir/js/debug/build/f4ah6o/moon-linux/cmd/alpine/alpine.js"
+[ -f "$alpine_js" ] || alpine_js="$build_dir/js/debug/build/cmd/alpine/alpine.js"
+exec node --import ./scripts/alpine/bridge.mjs "$alpine_js"

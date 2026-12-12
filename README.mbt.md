@@ -1,27 +1,32 @@
 # moon-linux
 
-A portable Linux machine library in MoonBit designed around the `unkernel` architecture (`Linux 7.x` compiled to WebAssembly + `kwemu` AArch64 user space), optimized for **zero-install browser & server portability** without sacrificing speed.
+A portable Linux machine library and runtime in MoonBit built on **`f4ah6o/wasm2moon`** AOT transpilation (`Linux 7.x` `unkernel-up.wasm` -> Pure MoonBit multi-package source + `kwemu` AArch64 user space), targeting both **Native Pure MoonBit executables** and **Split-ESM Browser/Node.js hosts** while retaining the existing hybrid offload & GitHub Pages demo suite.
 
-## Architecture (1 + 3 Hybrid Acceleration)
+## Architecture (`wasm2moon` AOT + Hybrid Acceleration)
 
-To overcome the CPU-bound emulation overhead of `unkernel` in browsers and portable environments, `moon-linux` combines two zero-emulation fast paths on top of a real Linux VFS/network/OCI layer:
-
-1. **Paravirtualized Offload (`offload/`, `shm/`)**:
-   - Routes CPU-heavy operations (CRC32, FNV-1a, compression, host-mounted MoonBit functions) over the `kwshm` shared memory ring buffer (`MWSH` frame protocol) directly to the host runtime.
-2. **`binfmt_wasm` Direct Execution (`binfmt/`, `engine/`)**:
+1. **`wasm2moon` AOT Kernel Pipeline (`aot/`, `cmd/aot-build/`, `deps/wasm2moon/`, `scripts/aot/`)**:
+   - Integrates `f4ah6o/wasm2moon@0.1.0` directly as a MoonBit workspace dependency (`moon.mod` + `moon.work`).
+   - Decodes and transpiles `unkernel-up.wasm` (or any WebAssembly module) directly in MoonBit into multi-package chunked MoonBit modules (`rt/`, `chunk_NNN/`, `boot/`, `data.bin`) plus a ready-to-build `cmd/boot/` native harness.
+   - **Native target**: `scripts/aot/build_split_native.py` compiles each `chunk_NNN` independently to `.o` (`WASM2MOON_OPT=-O2`) and links a single native `moon-linux` binary with cooperative pthread task switching, write-through `kwblk` (`/dev/wda`, `/dev/wdb`), and Pure MoonBit `AF_VSOCK` host services (`1000:moon-echo`, `1001:moon-crc32`, `1002:moon-info`, `1003:moon-rle`).
+   - **Browser / Node.js Split-ESM target**: `scripts/aot/build_split_js.py` compiles each `chunk_NNN` to standalone ESM modules (`_split_js/chunk_NNN.mjs`, `index.mjs`, `manifest.json`) loaded by `docs/aot-host.mjs` (`loadSplitAotModule`, OPFS/IndexedDB `kwblk`, JSPI cooperative task switcher, and `createVsockHost`).
+2. **Paravirtualized Offload (`offload/`, `shm/`)**:
+   - Routes CPU-heavy operations (CRC32, FNV-1a, RLE compression, host-mounted MoonBit functions) over `kwshm` shared memory (`MWSH` frame protocol) and `AF_VSOCK` directly to the host runtime.
+3. **`binfmt_wasm` Direct Execution (`binfmt/`, `engine/`)**:
    - Classifies executables on `exec` by magic header (`\0asm` vs `\x7fELF` AArch64 vs `#!` shebang).
    - AArch64 ELF binaries route through `kwemu` for full distribution compatibility (Alpine/Debian).
    - WebAssembly binaries bypass `kwemu` completely and execute directly on the host Wasm runtime (`DirectWasm`), sharing the same VFS and network namespace.
 
 ## Packages
 
+- `aot/`: Integrated `f4ah6o/wasm2moon` AOT transpiler (`inspect_wasm`, `transpile_kernel`, `transpile_wasm_module`), Pure MoonBit `VsockHost` (`1000..1003` + custom ports), portable `WasiBootState`, and `cmd/boot/` harness emitter.
+- `cmd/aot-build/`: Native CLI that transpiles `unkernel-up.wasm` (or any `.wasm`) into a complete Pure MoonBit project.
 - `shm/`: `kwshm` linear memory region, snapshot/restore, and 16-byte LE frame codec.
-- `fs/`: `Vfs` trait, `MemFs`, `OverlayFs` (copy-on-write + whiteouts), and `HostDir` (path-traversal confined mount).
+- `fs/`: `Vfs` trait, `MemFs`, `OverlayFs` (copy-on-write + whiteouts), `HostDir` (path-traversal confined mount), and `KwBlkRegistry` (`kwblk` multi-disk write-through persistence).
 - `net/`: In-process virtual switch (`Network`), service discovery by name/alias, and zero-trust `NetPolicy` (`Isolated` by default).
-- `offload/`: `OffloadRegistry`, `HostProgram` mounts, CRC32, FNV-1a, and RLE stream codecs.
+- `offload/`: `OffloadRegistry`, `HostProgram` mounts, streaming CRC32, FNV-1a, and RLE stream codecs.
 - `binfmt/`: `detect_format` (ELF AArch64 / Wasm / Shebang) and `BinfmtWasmRegistry`.
-- `oci/`: `linux/arm64` platform validation, layer assembly, and `.mimg` (`MOCI`) single-binary serialization (`save` / `read`).
-- `engine/`: `KernelEngine` trait, `PortableEngine`, and target-specific bridges (`engine_js.mbt` for JSPI, `engine_native.mbt` for `wasm2c`).
+- `oci/`: `linux/arm64` platform validation, layer assembly, and `.mimg` (`MOCI` v1/v2) single-binary serialization (`save` / `read`).
+- `engine/`: `KernelEngine` trait, `PortableEngine`, and target-specific bridges (`engine_js.mbt` for JSPI, `engine_native.mbt` for guarded `mmap` linear memory).
 - `vm/`: `Machine`, `Config`, `with_machine`, and `MachineSnapshot` (`snapshot` / `restore`).
 
 ## Quick Start
@@ -31,6 +36,22 @@ moon test
 moon test --target js
 moon test --target native
 moon run cmd/main
+```
+
+### Build a `wasm2moon` AOT Linux Kernel (Native + Split-ESM JS)
+
+```bash
+# 1. Transpile unkernel-up.wasm into a Pure MoonBit project + cmd/boot harness
+moon run cmd/aot-build --target native -- path/to/unkernel-up.wasm _build/kernel-aot
+
+# 2. Build reproducible ext4 rootfs (disk.img, LABEL=kwroot) & persistent data (data.img, LABEL=kwdata)
+python3 scripts/aot/make_kwroot.py path/to/initrd.bin _build/kernel-aot
+
+# 3a. Native Pure MoonBit executable
+WASM2MOON_OPT=-O2 python3 scripts/aot/build_split_native.py _build/kernel-aot
+
+# 3b. Browser / Node.js Split-ESM bundle (loaded by docs/aot-host.mjs)
+python3 scripts/aot/build_split_js.py _build/kernel-aot _build/kernel-aot/_split_js
 ```
 
 ## Benchmarks
@@ -135,8 +156,6 @@ cluster credentials; it is not a production backup or a Ready worker image.
 MOCI v2 stores supplied AOT translations alongside OCI layers; v1 images remain
 readable. The cache uses the executable path and ELF CRC32 to detect routine
 changes. CRC32 is not a security or provenance check: only use AOT translations
-from trusted image producers. This project does not translate ELF files itself.
-On the JS target, small Wasm modules with the supported imports and entrypoints
-can run directly; this is not a general WASI runtime. The experimental JSPI
-bridge is scaffolding, not a browser boot path. The Node.js Alpine smoke uses
-the upstream SDK and does not depend on that bridge.
+from trusted image producers. On the JS target, small Wasm modules with the
+supported imports and entrypoints can run directly; this is not a general WASI
+runtime.

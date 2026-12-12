@@ -1,0 +1,31 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "f4ah6o/moon-linux/demo"
+
+// Values
+pub fn demo_bench_crc32_kb(Int32) -> UInt32
+
+pub fn demo_bench_wasm_runs(Int32) -> Int32
+
+pub fn demo_crc32_bytes(Bytes) -> String
+
+pub fn demo_crc32_finish(UInt32, Int32) -> String
+
+pub fn demo_crc32_init() -> UInt32
+
+pub fn demo_crc32_update(UInt32, Bytes) -> UInt32
+
+pub fn demo_k3s_snapshot_info() -> String
+
+pub fn demo_rle_bytes(Bytes) -> String
+
+pub fn demo_run_wasm_pod() -> String
+
+pub fn demo_transpile_wasm_pod() -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
