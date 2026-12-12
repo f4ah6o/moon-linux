@@ -863,3 +863,188 @@ export async function runAotHostDiagnostics({
     },
   };
 }
+
+// ============================================================================
+// wasm2moon Async Split-ESM Kernel Runtime (Browser + Node.js, Zero JSPI)
+// ============================================================================
+
+const WASM2MOON_TAG = Symbol.for("moon-linux.wasm2moon.module");
+const suspendingRawMap = new WeakMap();
+const asyncExportSet = new WeakSet();
+let runtimeShimInstalled = false;
+
+async function readBinaryAsset(url) {
+  const href = url instanceof URL ? url.href : String(url);
+  if (href.startsWith("file://")) {
+    const fs = await import("node:fs/promises");
+    const buf = await fs.readFile(new URL(href));
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  }
+  const resp = await fetch(href);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch wasm2moon asset ${href} (HTTP ${resp.status})`);
+  }
+  return new Uint8Array(await resp.arrayBuffer());
+}
+
+async function readJsonAsset(url) {
+  const bytes = await readBinaryAsset(url);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function unwrapSuspendingImport(fn) {
+  if (!fn) return undefined;
+  return suspendingRawMap.get(fn) || fn;
+}
+
+/**
+ * Installs a non-invasive WebAssembly shim so the `unkernel` host SDK can
+ * boot a `wasm2moon` Async Split-ESM kernel (`createWasm2MoonModule`) without
+ * executing `unkernel.wasm` and without requiring WebAssembly JSPI.
+ * Standard `WebAssembly.Module` instances (such as `duckdb.mbt` Wasm or
+ * `moon-wasm`) continue to use native `WebAssembly.*` APIs untouched.
+ */
+export function installWasm2MoonRuntime() {
+  if (runtimeShimInstalled) return;
+  runtimeShimInstalled = true;
+
+  const OrigSuspending = WebAssembly.Suspending;
+  const OrigPromising = WebAssembly.promising;
+  const OrigCustomSections = WebAssembly.Module.customSections;
+  const OrigImports = WebAssembly.Module.imports;
+  const OrigExports = WebAssembly.Module.exports;
+  const OrigInstantiate = WebAssembly.instantiate;
+
+  class Wasm2MoonSuspending {
+    constructor(fn) {
+      if (OrigSuspending) {
+        const real = new OrigSuspending(fn);
+        suspendingRawMap.set(real, fn);
+        return real;
+      }
+      this._fn = fn;
+      suspendingRawMap.set(this, fn);
+    }
+  }
+  WebAssembly.Suspending = Wasm2MoonSuspending;
+
+  WebAssembly.promising = function (fn) {
+    if (asyncExportSet.has(fn)) return fn;
+    if (OrigPromising) return OrigPromising(fn);
+    return fn;
+  };
+
+  WebAssembly.Module.customSections = function (mod, name) {
+    if (mod && mod[WASM2MOON_TAG]) {
+      const sec = mod.customSections?.[name];
+      return sec ? [sec.buffer.slice(sec.byteOffset, sec.byteOffset + sec.byteLength)] : [];
+    }
+    return OrigCustomSections.call(WebAssembly.Module, mod, name);
+  };
+
+  WebAssembly.Module.imports = function (mod) {
+    if (mod && mod[WASM2MOON_TAG]) {
+      return [{ module: "env", name: "memory", kind: "memory" }];
+    }
+    return OrigImports.call(WebAssembly.Module, mod);
+  };
+
+  WebAssembly.Module.exports = function (mod) {
+    if (mod && mod[WASM2MOON_TAG]) {
+      const ex = [];
+      for (const name of Object.keys(mod.splitIndex.EXPORTS || {})) {
+        ex.push({ name, kind: "function" });
+      }
+      for (const name of Object.keys(mod.splitIndex.GLOBAL_EXPORTS || {})) {
+        ex.push({ name, kind: "global" });
+      }
+      return ex;
+    }
+    return OrigExports.call(WebAssembly.Module, mod);
+  };
+
+  WebAssembly.instantiate = async function (mod, imports) {
+    if (mod && mod[WASM2MOON_TAG]) {
+      const memObj = imports?.env?.memory;
+      const host = new Proxy({}, {
+        get(_t, prop) {
+          if (typeof prop !== "string") return undefined;
+          let modName;
+          let fnName;
+          if (prop.startsWith("wasi_snapshot_preview1_")) {
+            modName = "wasi_snapshot_preview1";
+            fnName = prop.slice("wasi_snapshot_preview1_".length);
+          } else if (prop.startsWith("unkernel_")) {
+            modName = "unkernel";
+            fnName = prop.slice("unkernel_".length);
+          } else {
+            return () => 0;
+          }
+          const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
+          if (!raw) return () => 0;
+          return (_rt, ...args) => raw(...args);
+        },
+      });
+
+      const rt = mod.splitIndex.createRuntime({
+        memory: memObj,
+        host,
+        dataBin: mod.dataBin,
+      });
+      if (typeof mod.splitIndex.initRuntime === "function") {
+        await mod.splitIndex.initRuntime(rt);
+      }
+
+      const exports = {};
+      for (const [name, [sig, slot]] of Object.entries(mod.splitIndex.EXPORTS || {})) {
+        const fn = async (...args) => {
+          const r = rt[sig][slot](rt, ...args);
+          return r instanceof Promise ? await r : r;
+        };
+        asyncExportSet.add(fn);
+        exports[name] = fn;
+      }
+      for (const [name, gKey] of Object.entries(mod.splitIndex.GLOBAL_EXPORTS || {})) {
+        exports[name] = new WebAssembly.Global({ value: "i64", mutable: false }, rt[gKey]);
+      }
+      return { exports };
+    }
+    return OrigInstantiate.call(WebAssembly, mod, imports);
+  };
+}
+
+/**
+ * Wraps an already-loaded `wasm2moon` Split-ESM module (`index.mjs` exports +
+ * `dataBin` + `customSections`) as a `WebAssembly.Module`-compatible handle.
+ */
+export function createWasm2MoonModule({ splitIndex, dataBin = null, customSections = {} }) {
+  installWasm2MoonRuntime();
+  const dummyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+  const mod = new WebAssembly.Module(dummyWasm);
+  mod[WASM2MOON_TAG] = true;
+  mod.splitIndex = splitIndex;
+  mod.dataBin = dataBin;
+  mod.customSections = customSections;
+  return mod;
+}
+
+/**
+ * Loads a staged `wasm2moon` Async Split-ESM Linux kernel directory
+ * (`index.mjs`, `data.bin`, `custom/manifest.json`) for browser or Node.js.
+ */
+export async function loadWasm2MoonKernel(baseUrl) {
+  installWasm2MoonRuntime();
+  const base = baseUrl instanceof URL ? baseUrl : new URL(baseUrl, import.meta.url);
+  const [splitIndex, dataBin, customManifest] = await Promise.all([
+    import(new URL("index.mjs", base).href),
+    readBinaryAsset(new URL("data.bin", base)),
+    readJsonAsset(new URL("custom/manifest.json", base)).catch(() => ({})),
+  ]);
+  const customSections = {};
+  await Promise.all(
+    Object.entries(customManifest).map(async ([secName, fname]) => {
+      customSections[secName] = await readBinaryAsset(new URL(`custom/${fname}`, base));
+    }),
+  );
+  return createWasm2MoonModule({ splitIndex, dataBin, customSections });
+}

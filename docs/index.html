@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>moon-linux × duckdb.mbt — Demo Catalog</title>
+  <title>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</title>
   <link rel="stylesheet" href="./demos-common.css" />
   <style>
     .hero {
@@ -148,9 +148,9 @@
     <div class="wrap">
       <div class="top-bar">
         <div>
-          <h1>moon-linux × duckdb.mbt — Demo Catalog</h1>
+          <h1>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            ブラウザ内で起動する本物の Linux 7.x（<code>unkernel.wasm</code>）と、Pure MoonBit の SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。デモ資材の読み込み後、計算はブラウザ内で行います。
+            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。デモ資材の読み込み後、計算はブラウザ内で行います。
           </p>
         </div>
         <div class="badges">
@@ -161,10 +161,11 @@
       </div>
       <div class="hero-links">
         <a class="btn ghost" href="https://github.com/f4ah6o/moon-linux" target="_blank" rel="noopener">GitHub: f4ah6o/moon-linux</a>
+        <a class="btn ghost" href="https://github.com/f4ah6o/wasm2moon" target="_blank" rel="noopener">GitHub: f4ah6o/wasm2moon</a>
         <a class="btn ghost" href="https://github.com/f4ah6o/duckdb.mbt" target="_blank" rel="noopener">GitHub: f4ah6o/duckdb.mbt</a>
+        <span class="badge purple">wasm2moon AOT (Native + Split-ESM)</span>
         <span class="badge blue">Pure MoonBit SQL Engine</span>
-        <span class="badge ok">Linux 7.x in WebAssembly</span>
-        <span class="badge purple">JS + Wasm Multi-Target</span>
+        <span class="badge ok">Linux 7.x via wasm2moon (No JSPI)</span>
       </div>
     </div>
   </header>
@@ -175,7 +176,7 @@
       <button class="chip" data-filter="sql">SQL × Linux (6)</button>
       <button class="chip" data-filter="bench">ベンチマーク (1)</button>
       <button class="chip" data-filter="tool">実用ツール (4)</button>
-      <button class="chip" data-filter="core">コアコンソール (1)</button>
+      <button class="chip" data-filter="core">コアコンソール / AOT (1)</button>
     </div>
 
     <section class="catalog-grid" id="catalog-grid">
@@ -291,17 +292,17 @@
         <div class="card-top">
           <span class="card-icon">🐧</span>
           <div class="card-tags">
+            <span class="tag wasm">wasm2moon AOT</span>
             <span class="tag linux">Linux 7.x / Alpine</span>
-            <span class="tag wasm">Live Tracer</span>
           </div>
         </div>
-        <h2>6. Core Linux 7.x &amp; Offload コンソール</h2>
+        <h2>6. Core Linux 7.x &amp; wasm2moon AOT コンソール</h2>
         <p>
-          <code>moon-linux</code> のオリジナルコンソール。軽量 Linux 7.x / Alpine Linux 3.24 の起動、<code>/dev/kwshm</code>、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-sql</code> と PID 単位のリアルタイム実行トレーサーを確認できます。
+          <code>moon-linux</code> のコアコンソール。軽量 Linux 7.x / Alpine Linux 3.24 の起動に加え、<code>f4ah6o/wasm2moon</code> によるブラウザ内 AOT トランスパイル（<code>moon-wasm-aot</code>）、<code>kwblk</code> 永続化・JSPI タスクスイッチ自己診断（<code>moon-aot-info</code>）、<code>moon-crc32</code> / <code>moon-wasm</code> を確認できます。
         </p>
-        <div class="card-snippet">uname -a &amp;&amp; echo -n 123456789 | moon-crc32 &amp;&amp; moon-wasm</div>
+        <div class="card-snippet">moon-wasm-aot &amp;&amp; moon-aot-info &amp;&amp; echo -n 123456789 | moon-crc32</div>
         <div class="card-footer">
-          <span class="card-meta">Original Console</span>
+          <span class="card-meta">Console + AOT Diagnostics</span>
           <a class="btn ghost" href="./console.html">コンソールを開く →</a>
         </div>
       </article>
@@ -311,12 +312,16 @@
       <h3>共通アーキテクチャ（モックなし・100% クライアント完結）</h3>
       <div class="arch-cols">
         <div class="arch-box">
-          <strong>🐧 Linux 7.x Guest (unkernel.wasm)</strong>
-          <span>WebAssembly JSPI 上で動く本物の Linux 7.x カーネル。BusyBox / Alpine 3.24 のシェルとパイプラインをそのまま実行。</span>
+          <strong>⚡ wasm2moon AOT (Native &amp; Split-ESM)</strong>
+          <span><code>f4ah6o/wasm2moon</code> を MoonBit ワークスペース依存として統合。<code>aot/</code>・<code>cmd/aot-build/</code> で Wasm を Pure MoonBit へ変換し、Native バイナリおよび Split-ESM（<code>aot-host.mjs</code>）の両方をサポート。</span>
+        </div>
+        <div class="arch-box">
+          <strong>🐧 Linux 7.x Guest (wasm2moon Split-ESM)</strong>
+          <span><code>unkernel.wasm</code> を <code>wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換して実行。WebAssembly JSPI なしで BusyBox / Alpine 3.24 のシェルとパイプラインをそのまま実行。</span>
         </div>
         <div class="arch-box">
           <strong>🔌 AF_VSOCK &amp; 9P Bridge</strong>
-          <span><code>moon-crc32</code>・<code>moon-sql</code>・<code>moon-sql-bench</code> をホストコマンドとして登録。ドロップされたファイルは <code>MemoryFs</code> 経由で <code>/mnt/drop</code> へ即時マウント。</span>
+          <span><code>moon-crc32</code>・<code>moon-wasm-aot</code>・<code>moon-sql</code> をホストコマンドとして登録。ドロップされたファイルは <code>MemoryFs</code> 経由で <code>/mnt/drop</code> へ即時マウント。</span>
         </div>
         <div class="arch-box">
           <strong>🦆 Pure MoonBit duckdb.mbt/engine</strong>

@@ -1,13 +1,16 @@
-// Real `unkernel` (Linux 7.x in WebAssembly) bridge for `moon-linux`.
-// Uses the pinned same-origin SDK and registers real MoonBit host commands
-// (`moon-crc32`, `moon-rle`, `moon-wasm`, `moon-sql`, `moon-sql-bench`)
-// inside the Linux guest via AF_VSOCK, plus optional `/mnt/drop` 9P MemoryFs.
+// Real Linux 7.x bridge for `moon-linux`, powered by `wasm2moon` Async Split-ESM.
+// Uses the pinned same-origin `unkernel` JS host drivers (serial, block, vsock, 9p, net, shm)
+// with the `wasm2moon`-transpiled Pure MoonBit -> Async Split-ESM kernel (`./vendor/wasm2moon-kernel/`),
+// so `unkernel.wasm` is NOT executed in the browser and WebAssembly JSPI is NOT required.
 
 import { executeMoonSql, runSqlBenchmark, BENCH_WORKLOADS } from "./moon-sql-runtime.mjs";
+import { installWasm2MoonRuntime, loadWasm2MoonKernel } from "./aot-host.mjs";
 
 const vendor = new URL("./vendor/unkernel/", import.meta.url);
+const wasm2moonKernelDir = new URL("./vendor/wasm2moon-kernel/", import.meta.url);
 
 let sdkPromise = null;
+let kernelPromise = null;
 let activeVm = null;
 let activeDropFs = null;
 let booting = false;
@@ -38,10 +41,21 @@ async function readAllStream(readable) {
 }
 
 export async function loadUnkernelSdk() {
+  installWasm2MoonRuntime();
   if (sdkPromise) return sdkPromise;
   const source = new URL("dist/web.mjs", vendor);
   sdkPromise = import(source).then((sdk) => ({ sdk, source: "./vendor/unkernel/dist/web.mjs" }));
   return sdkPromise;
+}
+
+export async function loadMoonLinuxKernel() {
+  installWasm2MoonRuntime();
+  if (kernelPromise) return kernelPromise;
+  kernelPromise = loadWasm2MoonKernel(wasm2moonKernelDir).catch((err) => {
+    kernelPromise = null;
+    throw err;
+  });
+  return kernelPromise;
 }
 
 async function startKernel({
@@ -58,18 +72,20 @@ async function startKernel({
   onTrace = () => {},
   onSqlResult = () => {},
 }, publish = () => {}) {
-  onStatus("Loading unkernel (Linux 7.x Wasm)...");
-  const { sdk, source } = await loadUnkernelSdk();
-  onTrace({ layer: "host", title: "SDK Loaded", detail: source });
-
-  if (typeof sdk.checkSupport === "function") {
-    const sup = await sdk.checkSupport();
-    if (!sup.ok) {
-      throw new Error(
-        `Browser does not support unkernel: ${(sup.problems || []).join(", ")}`
-      );
-    }
+  if (typeof BigInt !== "function") {
+    throw new Error("Browser does not support BigInt (required for 64-bit Linux kernel execution)");
   }
+
+  onStatus("Loading wasm2moon Linux 7.x kernel (Split-ESM)...");
+  const [{ sdk, source }, kernel] = await Promise.all([
+    loadUnkernelSdk(),
+    loadMoonLinuxKernel(),
+  ]);
+  onTrace({
+    layer: "host",
+    title: "wasm2moon Kernel & Host Drivers Loaded",
+    detail: `kernel=./vendor/wasm2moon-kernel/ (Async Split-ESM, no JSPI), drivers=${source}`,
+  });
 
   const decoder = new TextDecoder();
 
@@ -202,7 +218,7 @@ async function startKernel({
     ...extraCommands,
   };
 
-  const opts = { memoryMiB, shm: true, commands };
+  const opts = { kernel, memoryMiB, shm: true, commands };
   if (net) opts.net = net;
   const dropFs = enableDropMount ? new sdk.MemoryFs(initialDropFiles || {}) : null;
   if (dropFs) {
@@ -226,7 +242,7 @@ async function startKernel({
   }
 
   const t0 = performance.now();
-  onStatus("Booting real Linux 7.x kernel in WebAssembly...");
+  onStatus("Booting real Linux 7.x kernel via wasm2moon Split-ESM...");
   const vm = await sdk.createKernel(opts);
   try {
     const outDecoder = new TextDecoder();
@@ -245,11 +261,11 @@ async function startKernel({
     if (ready.exitCode !== 0) throw new Error(ready.stderr || "Guest commands unavailable");
     publish(vm, dropFs);
     const bootMs = (performance.now() - t0).toFixed(0);
-    onStatus(`Linux 7.x running (${bootMs} ms)`);
+    onStatus(`Linux 7.x running via wasm2moon (${bootMs} ms)`);
     onTrace({
       layer: "linux",
-      title: `Real Linux 7.x Kernel Booted (${bootMs} ms)`,
-      detail: `distro=${distroName}, memory=${memoryMiB} MiB, commands: ${Object.keys(commands).join(", ")}${enableDropMount ? ", mount=/mnt/drop" : ""}`,
+      title: `Real Linux 7.x Kernel Booted via wasm2moon (${bootMs} ms)`,
+      detail: `engine=wasm2moon-split-esm, distro=${distroName}, memory=${memoryMiB} MiB, commands: ${Object.keys(commands).join(", ")}${enableDropMount ? ", mount=/mnt/drop" : ""}`,
     });
     return vm;
   } catch (err) {

@@ -58,6 +58,7 @@ export async function loadMoonHandlers() {
     crc32Finish: (state, total) => mod.demo_crc32_finish(state, total),
     rleBytes: (u8) => mod.demo_rle_bytes(u8),
     runWasmPod: () => mod.demo_run_wasm_pod(),
+    transpileWasmPod: () => mod.demo_transpile_wasm_pod(),
   };
 }
 
