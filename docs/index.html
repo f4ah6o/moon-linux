@@ -150,7 +150,7 @@
         <div>
           <h1>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集に加え、上流 OSS（MIT / GPL-2.0）の <code>unkernel.dev</code> フルデスクトップ UI も同梱。デモ資材の読み込み後、計算はブラウザ内で行います。
+            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。上流 OSS（MIT）の <code>unkernel.dev</code> デスクトップ UI も <code>wasm2moon</code> バックエンドで動作します。
           </p>
         </div>
         <div class="badges">
@@ -313,18 +313,18 @@
         <div class="card-top">
           <span class="card-icon">🖥️</span>
           <div class="card-tags">
-            <span class="tag linux">MIT / GPL-2.0</span>
-            <span class="tag wasm">unkernel.wasm</span>
+            <span class="tag wasm">wasm2moon AOT</span>
+            <span class="tag linux">No Wasm / No JSPI</span>
             <span class="tag mobile">Desktop / wterm</span>
           </div>
         </div>
-        <h2>7. unkernel.dev フルデスクトップ環境（OSS 版）</h2>
+        <h2>7. unkernel.dev フルデスクトップ環境（wasm2moon 版）</h2>
         <p>
-          <code>pithings/unkernel</code> の公式 Web デスクトップ（<code>web/</code> は MIT ライセンス）を同一オリジンでビルド・同梱。複数タブの <code>wterm</code> ターミナル、GNOME / KDE / iOS / Windows 2000 テーマ、OPFS 永続データディスク、Settings / System 診断を利用できます（JSPI 対応ブラウザが必要・既定は <code>?net=0</code>、独自 Wisp プロキシは Settings から指定可）。
+          <code>pithings/unkernel</code> の公式 Web デスクトップ（<code>web/</code> は MIT ライセンス）のカーネルを <code>wasm2moon</code> Async Split-ESM（<code>unkernel.wasm</code> 不使用・<code>.wasm</code> ゼロ・JSPI 不要）に差し替えて同梱。複数タブの <code>wterm</code>、GNOME / KDE / iOS / Windows 2000 テーマ、IndexedDB 永続ディスク、Settings / System 診断を利用できます。
         </p>
-        <div class="card-snippet">pithings/unkernel@v0.3.0-261208-e33fa0c · Alpine 3.24 · wterm + OPFS + Settings</div>
+        <div class="card-snippet">pithings/unkernel/web (MIT) × wasm2moon Split-ESM · Alpine 3.24 · 0 .wasm files</div>
         <div class="card-footer">
-          <span class="card-meta">JSPI Required · Upstream OSS</span>
+          <span class="card-meta">No Wasm · No JSPI · Upstream OSS UI</span>
           <a class="btn primary" href="./unkernel/?net=0">デスクトップを開く →</a>
         </div>
       </article>
