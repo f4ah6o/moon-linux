@@ -50,8 +50,8 @@ python3 scripts/aot/make_kwroot.py path/to/initrd.bin _build/kernel-aot
 # 3a. Native Pure MoonBit executable
 WASM2MOON_OPT=-O2 python3 scripts/aot/build_split_native.py _build/kernel-aot
 
-# 3b. Browser / Node.js Split-ESM bundle (loaded by docs/aot-host.mjs)
-python3 scripts/aot/build_split_js.py _build/kernel-aot _build/kernel-aot/_split_js
+# 3b. Browser / Node.js Async Split-ESM bundle (replaces unkernel.wasm, no JSPI required)
+python3 scripts/aot/build_split_js.py --async --wasm-custom-sections path/to/unkernel-up.wasm _build/kernel-aot _build/kernel-aot/_split_js
 ```
 
 ## Benchmarks
@@ -66,8 +66,10 @@ boots separate sender and receiver guests. On supported browsers it encodes
 the studio canvas, a selected local video, or an opt-in camera feed with
 MediaRecorder and plays received chunks via Media Source Extensions. The link
 is simulated locally; the live SQL statistics are not a network speed test.
-For the original guest shell, open the [Linux console](https://f4ah6o.github.io/moon-linux/console.html)
-in a browser with WebAssembly JSPI. Boot the base shell or Alpine and run:
+All browser Linux 7.x demos (including the [Linux console](https://f4ah6o.github.io/moon-linux/console.html),
+`osquery`, `dedupe`, `drop-shell`, `explorer`, and `stream-sim`) run on the **`wasm2moon`-transpiled
+Async Split-ESM JS kernel** (`docs/vendor/wasm2moon-kernel/`, built from Pure MoonBit without shipping
+`unkernel.wasm` to GitHub Pages and without requiring WebAssembly JSPI). Boot the base shell or Alpine and run:
 
 ```sh
 printf 123456789 | moon-crc32

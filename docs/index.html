@@ -150,7 +150,7 @@
         <div>
           <h1>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            <code>f4ah6o/wasm2moon</code> AOT 基盤とブラウザ内 Linux 7.x（<code>unkernel.wasm</code>）、Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。デモ資材の読み込み後、計算はブラウザ内で行います。
+            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。デモ資材の読み込み後、計算はブラウザ内で行います。
           </p>
         </div>
         <div class="badges">
@@ -165,7 +165,7 @@
         <a class="btn ghost" href="https://github.com/f4ah6o/duckdb.mbt" target="_blank" rel="noopener">GitHub: f4ah6o/duckdb.mbt</a>
         <span class="badge purple">wasm2moon AOT (Native + Split-ESM)</span>
         <span class="badge blue">Pure MoonBit SQL Engine</span>
-        <span class="badge ok">Linux 7.x in WebAssembly</span>
+        <span class="badge ok">Linux 7.x via wasm2moon (No JSPI)</span>
       </div>
     </div>
   </header>
@@ -316,8 +316,8 @@
           <span><code>f4ah6o/wasm2moon</code> を MoonBit ワークスペース依存として統合。<code>aot/</code>・<code>cmd/aot-build/</code> で Wasm を Pure MoonBit へ変換し、Native バイナリおよび Split-ESM（<code>aot-host.mjs</code>）の両方をサポート。</span>
         </div>
         <div class="arch-box">
-          <strong>🐧 Linux 7.x Guest (unkernel.wasm)</strong>
-          <span>WebAssembly JSPI 上で動く本物の Linux 7.x カーネル。BusyBox / Alpine 3.24 のシェルとパイプラインをそのまま実行。</span>
+          <strong>🐧 Linux 7.x Guest (wasm2moon Split-ESM)</strong>
+          <span><code>unkernel.wasm</code> を <code>wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換して実行。WebAssembly JSPI なしで BusyBox / Alpine 3.24 のシェルとパイプラインをそのまま実行。</span>
         </div>
         <div class="arch-box">
           <strong>🔌 AF_VSOCK &amp; 9P Bridge</strong>

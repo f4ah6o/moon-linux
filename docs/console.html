@@ -88,7 +88,7 @@
           <a class="nav-back" href="./index.html">← Demo Catalog に戻る</a>
           <h1>🐧 Core Linux 7.x &amp; wasm2moon AOT コンソール</h1>
           <p class="sub">
-            ブラウザ内で本物の Linux 7.x（<code>unkernel.wasm</code> + <code>/dev/kwshm</code>）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-wasm-aot</code> / <code>moon-sql</code> / <code>moon-aot-info</code> を AF_VSOCK 経由で実行します。右ペインでは <code>f4ah6o/wasm2moon</code> によるブラウザ内 AOT トランスパイルと Split-ESM ホスト診断も単体で試せます。
+            ブラウザ内で <code>wasm2moon</code> により Pure MoonBit → Async Split-ESM JS へ AOT 変換した本物の Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）を起動し、<code>moon-crc32</code> / <code>moon-rle</code> / <code>moon-wasm</code> / <code>moon-wasm-aot</code> / <code>moon-sql</code> / <code>moon-aot-info</code> を AF_VSOCK 経由で実行します。右ペインでは <code>f4ah6o/wasm2moon</code> によるブラウザ内 AOT トランスパイルと Split-ESM ホスト診断も単体で試せます。
           </p>
         </div>
         <div class="badges">
@@ -156,7 +156,7 @@
           </div>
           <pre class="term" id="term">まだ Linux は起動していません。
 上の「1. Linux 7.x を起動」を押すと、ここに本物の Linux カーネルのブートログとシェルプロンプトが出ます。
-（※ WebAssembly JSPI 対応ブラウザが必要です。右ペインの wasm2moon AOT 変換・自己診断は Linux 未起動でも実行できます）</pre>
+（※ wasm2moon Async Split-ESM カーネルで動作するため WebAssembly JSPI 不要。右ペインの wasm2moon AOT 変換・自己診断は Linux 未起動でも実行できます）</pre>
           <div class="input-row">
             <input class="cmd-input" id="cmd-input" placeholder="Linux コマンドを入力して Enter（例: ls /, uname -a, moon-wasm-aot, moon-aot-info）" />
             <button class="btn blue" id="btn-send">実行</button>
