@@ -28,6 +28,15 @@ jobs:
           ref: 0067af599ab7464c83cad5164e655a857192ca89
           path: duckdb.mbt
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: pithings/unkernel
+          ref: v0.3.0-261208-e33fa0c
+          path: unkernel-upstream
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.14.0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -48,6 +57,11 @@ jobs:
         run: |
           npm ci --prefix scripts/alpine --ignore-scripts --no-audit --no-fund
           node scripts/alpine/stage-pages.mjs
+      - name: Build upstream OSS unkernel.dev desktop (MIT)
+        working-directory: moon-linux
+        run: |
+          pnpm -C ../unkernel-upstream install --frozen-lockfile
+          node scripts/build-unkernel-desktop.mjs
       - name: Test staged demo and guest bridge
         working-directory: moon-linux
         run: node --test scripts/alpine/*.test.mjs
