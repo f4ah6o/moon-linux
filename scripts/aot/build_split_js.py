@@ -431,7 +431,7 @@ def generate_index_js(chunks, meta, async_mode, runtime_mode=False):
         lines.append("    ? (memory instanceof Uint8Array ? memory : new Uint8Array(memory.buffer))")
         lines.append("    : new Uint8Array(MEM_INITIAL_PAGES * 65536);")
         lines.append("  const rt = {")
-        lines.append("    mem: { data: memData, pages: memData.byteLength >> 16, max_pages: MEM_MAX_PAGES },")
+        lines.append("    mem: { data: memData, pages: Math.floor(memData.byteLength / 65536), max_pages: Math.max(MEM_MAX_PAGES, Math.floor(memData.byteLength / 65536)) },")
         lines.append("    host,")
         lines.append("    tables: [table0.slice()],")
         lines.append("    data_segs: [],")

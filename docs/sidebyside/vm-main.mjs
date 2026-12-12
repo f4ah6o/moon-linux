@@ -10,11 +10,15 @@ import { connectControl } from "./control.mjs";
 import { attachDesktop, sessionEnv, startRelay } from "./gui.mjs";
 import { Store } from "./store.mjs";
 
-const MEMORY_SIZES = [1024, 2048];
+const MEMORY_SIZES = [512, 1024, 2048];
+const isMobileDevice =
+  /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent || "") ||
+  (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1);
+const defaultMemoryMiB = isMobileDevice ? 512 : 2048;
 const params = new URLSearchParams(location.search);
 const url = params.get("url") ?? "https://example.com/";
 const relays = params.getAll("wisp").length ? params.getAll("wisp") : DEFAULT_RELAYS;
-const memoryMiB = MEMORY_SIZES.find((m) => m === Number(params.get("mem"))) ?? 2048;
+const memoryMiB = MEMORY_SIZES.find((m) => m === Number(params.get("mem"))) ?? defaultMemoryMiB;
 const mobile = params.get("mobile") === "1";
 const hidpi = params.get("hidpi") === "1";
 
@@ -240,6 +244,7 @@ async function main() {
   const booted = await sdk.createKernel({
     kernel,
     memoryMiB,
+    memoryFallbackMiB: [1024, 512, 384, 256],
     shm: true,
     net,
     log: guest,
