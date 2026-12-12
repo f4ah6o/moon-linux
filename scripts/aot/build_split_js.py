@@ -11,11 +11,15 @@ Flags:
   --async
       Perform call-graph reachability analysis from suspending host imports
       (`unkernel_wasm_switch_to`, `unkernel_wasm_snapshot_point`,
-      `wasi_snapshot_preview1_{poll_oneoff,sched_yield,proc_exit}`), convert
-      only reachable functions to `async function` / conditional `await`,
-      and emit a full `createRuntime` / `initRuntime` / `EXPORTS` runtime in
+      `wasi_snapshot_preview1_{poll_oneoff,sched_yield,proc_exit}`, plus any
+      `--suspending-import` additions), convert only reachable functions to
+      `async function` / conditional `await`, and emit a full
+      `createRuntime` / `initRuntime` / `EXPORTS` / `IMPORTS` runtime in
       `index.mjs` (plus `data.bin`). Enables booting Linux 7.x in pure JS
       without WebAssembly JSPI.
+  --suspending-import <host_field>
+      Mark an additional host import field (repeatable) as suspending during
+      `--async` reachability analysis (e.g. async GPU/WebGPU host calls).
   --wasm-custom-sections <path.wasm>
       Extract `target_features`, `unkernel.initrd`, `unkernel.cmdline`, and
       `unkernel.datadisk` custom sections into `<out_dir>/custom/`.
@@ -51,6 +55,59 @@ KEEP_CUSTOM_SECTIONS = {
     "unkernel.initrd",
     "unkernel.cmdline",
     "unkernel.datadisk",
+}
+
+ATOMIC_METHODS = {
+    "fence",
+    "notify",
+    "wait32",
+    "wait64",
+    "load_i32",
+    "load_i64",
+    "load_i8_u",
+    "load_i16_u",
+    "load_i64_8_u",
+    "load_i64_16_u",
+    "load_i64_32_u",
+    "store_i32",
+    "store_i64",
+    "store_8",
+    "store_16",
+    "rmw_add_i32",
+    "rmw_add_i64",
+    "rmw8_add_u",
+    "rmw16_add_u",
+    "rmw32_add_u",
+    "rmw_sub_i32",
+    "rmw_sub_i64",
+    "rmw8_sub_u",
+    "rmw16_sub_u",
+    "rmw32_sub_u",
+    "rmw_and_i32",
+    "rmw_and_i64",
+    "rmw8_and_u",
+    "rmw16_and_u",
+    "rmw32_and_u",
+    "rmw_or_i32",
+    "rmw_or_i64",
+    "rmw8_or_u",
+    "rmw16_or_u",
+    "rmw32_or_u",
+    "rmw_xor_i32",
+    "rmw_xor_i64",
+    "rmw8_xor_u",
+    "rmw16_xor_u",
+    "rmw32_xor_u",
+    "rmw_xchg_i32",
+    "rmw_xchg_i64",
+    "rmw8_xchg_u",
+    "rmw16_xchg_u",
+    "rmw32_xchg_u",
+    "rmw_cmpxchg_i32",
+    "rmw_cmpxchg_i64",
+    "rmw8_cmpxchg_u",
+    "rmw16_cmpxchg_u",
+    "rmw32_cmpxchg_u",
 }
 
 
@@ -127,9 +184,35 @@ def parse_register_and_runtime(proj_dir):
     m_mem = re.search(r"mem\s*:\s*Memory::new\((\d+),\s*(\d+)\)", rt_src)
     mem_initial = int(m_mem.group(1)) if m_mem else 1
     mem_max = int(m_mem.group(2)) if m_mem else 65536
+    m_shared = re.search(r"pub\s+const\s+MEM_SHARED\s*:\s*Bool\s*=\s*(true|false)", rt_src)
+    mem_shared = (m_shared.group(1) == "true") if m_shared else False
     globals_types = {}
     for mg in re.finditer(r"mut\s+(g_\d+)\s*:\s*(\w+)", rt_src):
         globals_types[mg.group(1)] = mg.group(2)
+
+    # Parse `// import: "<module>"."<name>"` comments emitted above Host struct fields
+    imports_meta = []
+    pending_import = None
+    in_host_struct = False
+    for line in rt_src.splitlines():
+        s = line.strip()
+        if re.match(r"pub\(all\)\s+struct\s+Host\b", s):
+            in_host_struct = True
+            pending_import = None
+            continue
+        if in_host_struct:
+            if s == "}":
+                in_host_struct = False
+                pending_import = None
+                continue
+            mi = re.match(r'//\s*import:\s*"([^"]+)"\."([^"]+)"', s)
+            if mi:
+                pending_import = (mi.group(1), mi.group(2))
+                continue
+            mf = re.match(r"(\w+)\s*:", s)
+            if mf and pending_import is not None:
+                imports_meta.append([pending_import[0], pending_import[1], mf.group(1)])
+                pending_import = None
 
     host_assigns = []
     chunk_assigns = []
@@ -211,18 +294,60 @@ def parse_register_and_runtime(proj_dir):
         "globals_types": globals_types,
         "mem_initial": mem_initial,
         "mem_max": mem_max,
+        "mem_shared": mem_shared,
+        "imports": imports_meta,
         "start_call": start_call,
         "exports_fn": exports_fn,
         "exports_global": exports_global,
     }
 
 
-def apply_selective_async(split_dir, built_chunks, meta):
+def apply_shared_atomics(split_dir, built_chunks):
+    """Patch compiled `Memory::atomic_*` methods in chunk ESM files to delegate
+    to `self.atomics.*` (backed by JS `Atomics` on `SharedArrayBuffer`) when
+    present, preserving the compiled sequential fallback on non-shared memory.
+    """
+    atomic_fn_re = re.compile(
+        r"^function (_M0MP\w+6Memory\d+atomic__([a-z0-9_]+))\(([^)]*)\)\s*\{\s*$"
+    )
+    patched_count = 0
+    for cname in built_chunks:
+        p = os.path.join(split_dir, f"{cname}.mjs")
+        with open(p, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+        out_lines = []
+        changed = False
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            out_lines.append(line)
+            m = atomic_fn_re.match(line)
+            if m:
+                method_name = m.group(2).replace("__", "_")
+                params = [param.strip() for param in m.group(3).split(",") if param.strip()]
+                if method_name in ATOMIC_METHODS and params:
+                    self_param = params[0]
+                    rest_args = ", ".join(params[1:])
+                    guard = f"  if ({self_param}.atomics) return {self_param}.atomics.{method_name}({rest_args});\n"
+                    if i + 1 >= len(lines) or lines[i + 1] != guard:
+                        out_lines.append(guard)
+                        changed = True
+                        patched_count += 1
+            i += 1
+        if changed:
+            with open(p, "w", encoding="utf-8") as f:
+                f.writelines(out_lines)
+    return patched_count
+
+
+def apply_selective_async(split_dir, built_chunks, meta, suspending_imports=None):
+    if suspending_imports is None:
+        suspending_imports = SUSPENDING_IMPORTS
     sig_slot_to_fn = {}
     suspending_keys = set()
     for sig, slot, hname in meta["host_assigns"]:
         sig_slot_to_fn[(sig, slot)] = f"host.{hname}"
-        if hname in SUSPENDING_IMPORTS:
+        if hname in suspending_imports:
             suspending_keys.add((sig, slot))
     for sig, slot, _, fname in meta["chunk_assigns"]:
         sig_slot_to_fn[(sig, slot)] = fname
@@ -266,7 +391,7 @@ def apply_selective_async(split_dir, built_chunks, meta):
                     callers_of[f"f_{sc.group(1)}"].add(cur_fn)
 
     async_fns = set(indirect_callers)
-    q = deque(list(indirect_callers) + [f"host.{h}" for h in SUSPENDING_IMPORTS])
+    q = deque(list(indirect_callers) + [f"host.{h}" for h in suspending_imports])
     while q:
         node = q.popleft()
         for caller in callers_of.get(node, ()):
@@ -394,6 +519,86 @@ def extract_wasm_custom_sections(wasm_path, split_dir):
     return manifest
 
 
+SHARED_ATOMICS_HELPER_JS = """
+export function createSharedAtomics(memData) {
+  const buf = memData.buffer;
+  const off = memData.byteOffset;
+  const len = memData.byteLength;
+  const u8 = new Uint8Array(buf, off, len);
+  const u16 = new Uint16Array(buf, off, len >>> 1);
+  const i32 = new Int32Array(buf, off, len >>> 2);
+  const i64 = new BigInt64Array(buf, off, len >>> 3);
+  const mapWait = (res) => (res === "ok" ? 0 : res === "not-equal" ? 1 : 2);
+  const toTimeoutMs = (ns) => (ns < 0n ? Infinity : Number(ns) / 1e6);
+  return {
+    fence: () => { Atomics.load(i32, 0); },
+    notify: (addr, count) => Atomics.notify(i32, addr >>> 2, count >>> 0) | 0,
+    wait32: (addr, expected, timeout) => {
+      try {
+        return mapWait(Atomics.wait(i32, addr >>> 2, expected | 0, toTimeoutMs(timeout)));
+      } catch {
+        return (Atomics.load(i32, addr >>> 2) | 0) !== (expected | 0) ? 1 : 2;
+      }
+    },
+    wait64: (addr, expected, timeout) => {
+      const exp = BigInt.asIntN(64, expected);
+      try {
+        return mapWait(Atomics.wait(i64, addr >>> 3, exp, toTimeoutMs(timeout)));
+      } catch {
+        return Atomics.load(i64, addr >>> 3) !== exp ? 1 : 2;
+      }
+    },
+    load_i32: (addr) => Atomics.load(i32, addr >>> 2) | 0,
+    load_i64: (addr) => Atomics.load(i64, addr >>> 3),
+    load_i8_u: (addr) => Atomics.load(u8, addr >>> 0) & 0xff,
+    load_i16_u: (addr) => Atomics.load(u16, addr >>> 1) & 0xffff,
+    load_i64_8_u: (addr) => BigInt(Atomics.load(u8, addr >>> 0) & 0xff),
+    load_i64_16_u: (addr) => BigInt(Atomics.load(u16, addr >>> 1) & 0xffff),
+    load_i64_32_u: (addr) => BigInt(Atomics.load(i32, addr >>> 2) >>> 0),
+    store_i32: (addr, v) => { Atomics.store(i32, addr >>> 2, v | 0); },
+    store_i64: (addr, v) => { Atomics.store(i64, addr >>> 3, BigInt.asIntN(64, v)); },
+    store_8: (addr, v) => { Atomics.store(u8, addr >>> 0, v & 0xff); },
+    store_16: (addr, v) => { Atomics.store(u16, addr >>> 1, v & 0xffff); },
+    rmw_add_i32: (addr, v) => Atomics.add(i32, addr >>> 2, v | 0) | 0,
+    rmw_add_i64: (addr, v) => Atomics.add(i64, addr >>> 3, BigInt.asIntN(64, v)),
+    rmw8_add_u: (addr, v) => Atomics.add(u8, addr >>> 0, v & 0xff) & 0xff,
+    rmw16_add_u: (addr, v) => Atomics.add(u16, addr >>> 1, v & 0xffff) & 0xffff,
+    rmw32_add_u: (addr, v) => BigInt(Atomics.add(i32, addr >>> 2, Number(BigInt.asUintN(32, v)) | 0) >>> 0),
+    rmw_sub_i32: (addr, v) => Atomics.sub(i32, addr >>> 2, v | 0) | 0,
+    rmw_sub_i64: (addr, v) => Atomics.sub(i64, addr >>> 3, BigInt.asIntN(64, v)),
+    rmw8_sub_u: (addr, v) => Atomics.sub(u8, addr >>> 0, v & 0xff) & 0xff,
+    rmw16_sub_u: (addr, v) => Atomics.sub(u16, addr >>> 1, v & 0xffff) & 0xffff,
+    rmw32_sub_u: (addr, v) => BigInt(Atomics.sub(i32, addr >>> 2, Number(BigInt.asUintN(32, v)) | 0) >>> 0),
+    rmw_and_i32: (addr, v) => Atomics.and(i32, addr >>> 2, v | 0) | 0,
+    rmw_and_i64: (addr, v) => Atomics.and(i64, addr >>> 3, BigInt.asIntN(64, v)),
+    rmw8_and_u: (addr, v) => Atomics.and(u8, addr >>> 0, v & 0xff) & 0xff,
+    rmw16_and_u: (addr, v) => Atomics.and(u16, addr >>> 1, v & 0xffff) & 0xffff,
+    rmw32_and_u: (addr, v) => BigInt(Atomics.and(i32, addr >>> 2, Number(BigInt.asUintN(32, v)) | 0) >>> 0),
+    rmw_or_i32: (addr, v) => Atomics.or(i32, addr >>> 2, v | 0) | 0,
+    rmw_or_i64: (addr, v) => Atomics.or(i64, addr >>> 3, BigInt.asIntN(64, v)),
+    rmw8_or_u: (addr, v) => Atomics.or(u8, addr >>> 0, v & 0xff) & 0xff,
+    rmw16_or_u: (addr, v) => Atomics.or(u16, addr >>> 1, v & 0xffff) & 0xffff,
+    rmw32_or_u: (addr, v) => BigInt(Atomics.or(i32, addr >>> 2, Number(BigInt.asUintN(32, v)) | 0) >>> 0),
+    rmw_xor_i32: (addr, v) => Atomics.xor(i32, addr >>> 2, v | 0) | 0,
+    rmw_xor_i64: (addr, v) => Atomics.xor(i64, addr >>> 3, BigInt.asIntN(64, v)),
+    rmw8_xor_u: (addr, v) => Atomics.xor(u8, addr >>> 0, v & 0xff) & 0xff,
+    rmw16_xor_u: (addr, v) => Atomics.xor(u16, addr >>> 1, v & 0xffff) & 0xffff,
+    rmw32_xor_u: (addr, v) => BigInt(Atomics.xor(i32, addr >>> 2, Number(BigInt.asUintN(32, v)) | 0) >>> 0),
+    rmw_xchg_i32: (addr, v) => Atomics.exchange(i32, addr >>> 2, v | 0) | 0,
+    rmw_xchg_i64: (addr, v) => Atomics.exchange(i64, addr >>> 3, BigInt.asIntN(64, v)),
+    rmw8_xchg_u: (addr, v) => Atomics.exchange(u8, addr >>> 0, v & 0xff) & 0xff,
+    rmw16_xchg_u: (addr, v) => Atomics.exchange(u16, addr >>> 1, v & 0xffff) & 0xffff,
+    rmw32_xchg_u: (addr, v) => BigInt(Atomics.exchange(i32, addr >>> 2, Number(BigInt.asUintN(32, v)) | 0) >>> 0),
+    rmw_cmpxchg_i32: (addr, exp, rep) => Atomics.compareExchange(i32, addr >>> 2, exp | 0, rep | 0) | 0,
+    rmw_cmpxchg_i64: (addr, exp, rep) => Atomics.compareExchange(i64, addr >>> 3, BigInt.asIntN(64, exp), BigInt.asIntN(64, rep)),
+    rmw8_cmpxchg_u: (addr, exp, rep) => Atomics.compareExchange(u8, addr >>> 0, exp & 0xff, rep & 0xff) & 0xff,
+    rmw16_cmpxchg_u: (addr, exp, rep) => Atomics.compareExchange(u16, addr >>> 1, exp & 0xffff, rep & 0xffff) & 0xffff,
+    rmw32_cmpxchg_u: (addr, exp, rep) => BigInt(Atomics.compareExchange(i32, addr >>> 2, Number(BigInt.asUintN(32, exp)) | 0, Number(BigInt.asUintN(32, rep)) | 0) >>> 0),
+  };
+}
+""".strip()
+
+
 def generate_index_js(chunks, meta, async_mode, runtime_mode=False):
     lines = [
         "// Auto-generated by scripts/aot/build_split_js.py — wasm2moon Split-ESM runtime",
@@ -416,6 +621,8 @@ def generate_index_js(chunks, meta, async_mode, runtime_mode=False):
         lines.append(f"export const ASYNC_MODE = {'true' if async_mode else 'false'};")
         lines.append(f"export const MEM_INITIAL_PAGES = {meta['mem_initial']};")
         lines.append(f"export const MEM_MAX_PAGES = {meta['mem_max']};")
+        lines.append(f"export const MEM_SHARED = {'true' if meta.get('mem_shared') else 'false'};")
+        lines.append("export const IMPORTS = " + json.dumps(meta.get("imports", [])) + ";")
         lines.append("export const sigLengths = " + json.dumps(meta["sig_lens"]) + ";")
         lines.append("export const globalsInit = " + json.dumps(meta["globals_init"]) + ";")
         lines.append("export const globalsTypes = " + json.dumps(meta["globals_types"]) + ";")
@@ -426,12 +633,17 @@ def generate_index_js(chunks, meta, async_mode, runtime_mode=False):
         lines.append("export const EXPORTS = " + json.dumps(meta["exports_fn"]) + ";")
         lines.append("export const GLOBAL_EXPORTS = " + json.dumps(meta["exports_global"]) + ";")
         lines.append("")
-        lines.append("export function createRuntime({ memory, host, dataBin }) {")
+        lines.append(SHARED_ATOMICS_HELPER_JS)
+        lines.append("")
+        lines.append("export function createRuntime({ memory, host, dataBin, initData = true }) {")
         lines.append("  const memData = memory")
         lines.append("    ? (memory instanceof Uint8Array ? memory : new Uint8Array(memory.buffer))")
         lines.append("    : new Uint8Array(MEM_INITIAL_PAGES * 65536);")
+        lines.append('  const isShared = typeof SharedArrayBuffer !== "undefined" && memData.buffer instanceof SharedArrayBuffer;')
+        lines.append("  const memObj = { data: memData, pages: Math.floor(memData.byteLength / 65536), max_pages: Math.max(MEM_MAX_PAGES, Math.floor(memData.byteLength / 65536)) };")
+        lines.append("  if (isShared) memObj.atomics = createSharedAtomics(memData);")
         lines.append("  const rt = {")
-        lines.append("    mem: { data: memData, pages: Math.floor(memData.byteLength / 65536), max_pages: Math.max(MEM_MAX_PAGES, Math.floor(memData.byteLength / 65536)) },")
+        lines.append("    mem: memObj,")
         lines.append("    host,")
         lines.append("    tables: [table0.slice()],")
         lines.append("    data_segs: [],")
@@ -447,7 +659,7 @@ def generate_index_js(chunks, meta, async_mode, runtime_mode=False):
         for sig, slot, hname in meta["host_assigns"]:
             lines.append(f"  rt.{sig}[{slot}] = host.{hname};")
         lines.append("  registerAll(rt);")
-        lines.append("  if (dataBin) {")
+        lines.append("  if (initData && dataBin) {")
         lines.append("    for (const [dst, srcOff, len] of dataWrites) {")
         lines.append("      memData.set(dataBin.subarray(srcOff, srcOff + len), dst);")
         lines.append("    }")
@@ -471,6 +683,12 @@ def main():
     ap.add_argument("proj_dir", help="wasm2moon generated MoonBit project directory")
     ap.add_argument("out_dir", nargs="?", default=None, help="Output directory (default: <proj_dir>/_split_js)")
     ap.add_argument("--async", dest="async_mode", action="store_true", help="Enable selective async/await transformation")
+    ap.add_argument(
+        "--suspending-import",
+        action="append",
+        default=[],
+        help="Additional host import field name to treat as suspending under --async (repeatable)",
+    )
     ap.add_argument("--runtime", dest="runtime_mode", action="store_true", help="Emit full createRuntime/EXPORTS runtime and data.bin (sync or async)")
     ap.add_argument("--wasm-custom-sections", default=None, help="Source .wasm to extract custom sections from")
     args = ap.parse_args()
@@ -532,13 +750,21 @@ def main():
     built_chunks.sort()
     n_assigns = 0
     async_count = 0
+    atomic_count = 0
     reg_mbt_path = os.path.join(proj_dir, "boot", "register.mbt")
     if os.path.exists(reg_mbt_path):
         meta = parse_register_and_runtime(proj_dir)
         emit_runtime = args.async_mode or args.runtime_mode
+        suspending_imports = set(SUSPENDING_IMPORTS) | set(args.suspending_import)
+        if emit_runtime:
+            atomic_count = apply_shared_atomics(split_dir, built_chunks)
+            if atomic_count:
+                print(f"[split-js] Patched {atomic_count} Memory::atomic_* methods for SharedArrayBuffer Atomics")
         if args.async_mode:
             print("[split-js] Applying selective async/await transformation...")
-            async_count = apply_selective_async(split_dir, built_chunks, meta)
+            async_count = apply_selective_async(
+                split_dir, built_chunks, meta, suspending_imports=suspending_imports
+            )
             print(f"  colored {async_count}/{total_funcs} functions as async ({time.time() - t0:.1f}s)")
         if emit_runtime:
             data_bin = os.path.join(proj_dir, "data.bin")
@@ -558,6 +784,8 @@ def main():
         "format": "wasm2moon-split-esm-async" if args.async_mode else "wasm2moon-split-esm",
         "async": args.async_mode,
         "asyncFuncs": async_count,
+        "sharedMemory": bool(meta.get("mem_shared")) if os.path.exists(reg_mbt_path) else False,
+        "atomicMethodsPatched": atomic_count,
         "chunks": built_chunks,
         "totalFuncs": total_funcs,
         "registrations": n_assigns,
@@ -571,7 +799,7 @@ def main():
 
     print(
         f"[split-js] SUCCESS! Generated {len(built_chunks)} ESM chunks "
-        f"({total_funcs} funcs, {n_assigns} registrations, async={async_count}) "
+        f"({total_funcs} funcs, {n_assigns} registrations, async={async_count}, atomics={atomic_count}) "
         f"in {time.time() - t0:.1f}s -> {split_dir}"
     )
 
