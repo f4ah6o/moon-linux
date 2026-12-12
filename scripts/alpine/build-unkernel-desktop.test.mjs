@@ -3,21 +3,27 @@ import test from "node:test";
 import {
   normalizeBase,
   patchAboutTsx,
+  patchAotHostForVite,
+  patchConfigTs,
   patchIndexHtml,
   patchKernelScript,
+  patchMainTsx,
   patchManifest,
   patchPreviewTs,
+  patchSdkTs,
   patchSwTs,
   patchVmSwJs,
+  resolveWasm2MoonKernelUrl,
 } from "../build-unkernel-desktop.mjs";
 
-test("normalizeBase ensures leading and trailing slashes", () => {
+test("normalizeBase and resolveWasm2MoonKernelUrl compute subpath URLs", () => {
   assert.equal(normalizeBase("moon-linux/unkernel"), "/moon-linux/unkernel/");
   assert.equal(normalizeBase("/moon-linux/unkernel/"), "/moon-linux/unkernel/");
   assert.equal(normalizeBase("/"), "/");
+  assert.equal(resolveWasm2MoonKernelUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kernel/");
 });
 
-test("unkernel desktop subpath patches rewrite root-relative URLs", () => {
+test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", () => {
   const kernelTs = patchKernelScript(
     '\t\tif (!s.remote) for (const d of s.distros) d.url = `/distros/${dev ? path.basename(d.file) : servedName(d)}`;',
   );
@@ -44,6 +50,29 @@ test("unkernel desktop subpath patches rewrite root-relative URLs", () => {
     'if (location.pathname.startsWith("/vm/")) return null;',
   ].join("\n"));
   assert.match(previewTs, /\$\{import\.meta\.env\.BASE_URL\}vm\/\$\{vmId\}\/\$\{port\}\$\{path\}/);
+
+  const configTs = patchConfigTs([
+    'const workerDefault = !inlineOnce && typeof SharedArrayBuffer === "function" && crossOriginIsolated === true && typeof Worker === "function";',
+    'const workerParam = workerAsked ? params.get("worker") === "1" : workerDefault;',
+    'jit: params.get("jit") !== "0",',
+  ].join("\n"));
+  assert.match(configTs, /const workerDefault = false;/);
+  assert.match(configTs, /const workerParam = false;/);
+  assert.match(configTs, /jit: params\.get\("jit"\) === "1",/);
+
+  const sdkTs = patchSdkTs([
+    'import { glUrl, kernelSmpUrl, kernelUrl, vkShaderUrl } from "virtual:unkernel-kernel";',
+    'export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {\n\treturn createKernelOn(platform, opts);\n}',
+  ].join("\n"));
+  assert.match(sdkTs, /installWasm2MoonRuntime/);
+  assert.match(sdkTs, /loadWasm2MoonKernel/);
+  assert.match(sdkTs, /worker: false/);
+
+  const mainTsx = patchMainTsx('ui.stage("preflight", "done", "JSPI, BigInt");');
+  assert.match(mainTsx, /wasm2moon Split-ESM \(No Wasm, No JSPI\)/);
+
+  const aotHost = patchAotHostForVite('import(new URL("index.mjs", base).href),');
+  assert.match(aotHost, /@vite-ignore/);
 
   const vmSwJs = patchVmSwJs([
     'const PREVIEW_RE = /^\\/vm\\/([A-Za-z0-9_-]{1,64})\\/(\\d{1,5})(\\/.*)?$/;',

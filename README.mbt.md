@@ -67,13 +67,11 @@ the studio canvas, a selected local video, or an opt-in camera feed with
 MediaRecorder and plays received chunks via Media Source Extensions. The link
 is simulated locally; the live SQL statistics are not a network speed test.
 All `moon-linux` browser Linux 7.x demos (including the [Linux console](https://f4ah6o.github.io/moon-linux/console.html),
-`osquery`, `dedupe`, `drop-shell`, `explorer`, and `stream-sim`) run on the **`wasm2moon`-transpiled
-Async Split-ESM JS kernel** (`docs/vendor/wasm2moon-kernel/`, built from Pure MoonBit without shipping
-`unkernel.wasm` to GitHub Pages and without requiring WebAssembly JSPI).
-In addition, the catalog includes a self-hosted build of the upstream OSS
-[unkernel.dev desktop UI](https://f4ah6o.github.io/moon-linux/unkernel/?net=0)
-(`pithings/unkernel/web`, MIT-licensed, built by `scripts/build-unkernel-desktop.mjs` against the
-pinned `unkernel.wasm` and verified Alpine 3.24 image; requires a JSPI-capable browser). Boot the base shell or Alpine and run:
+`osquery`, `dedupe`, `drop-shell`, `explorer`, `stream-sim`, and the self-hosted upstream OSS
+[unkernel.dev desktop UI](https://f4ah6o.github.io/moon-linux/unkernel/?net=0) built from `pithings/unkernel/web` under MIT license)
+run on the **`wasm2moon`-transpiled Async Split-ESM JS kernel** (`docs/vendor/wasm2moon-kernel/`,
+built from Pure MoonBit without shipping `unkernel.wasm` or any `.wasm` kernel assets to GitHub Pages
+and without requiring WebAssembly JSPI). Boot the base shell or Alpine and run:
 
 ```sh
 printf 123456789 | moon-crc32
