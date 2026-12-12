@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/encoding/utf8",
   "f4ah6o/moon-linux" @lib,
+  "f4ah6o/moon-linux/aot",
   "f4ah6o/moon-linux/vm",
   "f4ah6o/moon-linux/oci",
   "f4ah6o/moon-linux/fs",
@@ -19,6 +20,7 @@ options(
         "demo_crc32_bytes",
         "demo_rle_bytes",
         "demo_run_wasm_pod",
+        "demo_transpile_wasm_pod",
         "demo_bench_crc32_kb",
         "demo_bench_wasm_runs",
         "demo_k3s_snapshot_info",

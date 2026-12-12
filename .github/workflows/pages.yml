@@ -39,7 +39,7 @@ jobs:
           moon update
           moon test --target js
           moon build --target js --release
-          cp _build/js/release/build/demo/demo.js docs/demo.mjs
+          cp "$( [ -f _build/js/release/build/f4ah6o/moon-linux/demo/demo.js ] && echo _build/js/release/build/f4ah6o/moon-linux/demo/demo.js || echo _build/js/release/build/demo/demo.js )" docs/demo.mjs
           node scripts/build-moon-sql.mjs
           mkdir -p docs/vendor/duckdb.mbt
           cp ../duckdb.mbt/LICENSE docs/vendor/duckdb.mbt/LICENSE
