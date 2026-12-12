@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browser VM (wasm2moon Wasm-less)</title>
+  <style>
+    html { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #0b111d; }
+    #desktop { position: absolute; inset: 0; }
+    #desktop.phone {
+      inset: 8px auto 8px 50%;
+      width: min(390px, 100% - 16px);
+      max-height: 844px;
+      translate: -50%;
+      outline: 1px solid #30363d;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    #boot {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      background: #0b111d;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #c9d1d9;
+    }
+    #boot[hidden] { display: none; }
+    #progress { flex: none; height: 3px; background: #1e293b; }
+    #progress > div { height: 100%; width: 0; background: #38bdf8; transition: width 0.35s ease-out; }
+    #boot.error #progress > div { background: #f87171; }
+    #log {
+      flex: 1;
+      margin: 0;
+      padding: 10px 12px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #log .time { display: inline-block; min-width: 6ch; margin-right: 1.5ch; text-align: right; color: #64748b; }
+    #log .ok { color: #34d399; }
+    #log .guest { color: #94a3b8; }
+    #log .err { color: #f87171; }
+    #log .step { color: #f1f5f9; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div id="desktop"></div>
+  <div id="boot">
+    <div id="progress" role="progressbar" aria-label="Starting the browser" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+    <pre id="log" role="log"></pre>
+  </div>
+  <script type="module" src="./sidebyside/vm-main.mjs"></script>
+</body>
+</html>
