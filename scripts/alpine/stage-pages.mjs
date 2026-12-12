@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { basename, resolve } from "node:path";
@@ -10,11 +11,27 @@ const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const nodeModulesDir = new URL("./node_modules/", import.meta.url);
 const packageDir = new URL("./unkernel/", nodeModulesDir);
 const unkernelWasmPath = fileURLToPath(new URL("dist/unkernel.wasm", packageDir));
+const unkernelSmpWasmPath = fileURLToPath(new URL("dist/unkernel-smp.wasm", packageDir));
+const virglWasmPath = fileURLToPath(new URL("dist/virgl.wasm", packageDir));
+const kwvkNagaWasmPath = fileURLToPath(new URL("dist/kwvk-naga.wasm", packageDir));
 const vendorDir = new URL("../../docs/vendor/unkernel/", import.meta.url);
 const kernelOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-kernel/", import.meta.url));
+const kernelSmpOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-kernel-smp/", import.meta.url));
+const virglOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-virgl/", import.meta.url));
+const kwvkNagaOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-kwvk-naga/", import.meta.url));
+
 const aotWorkDir = process.env.WASM2MOON_AOT_DIR
   ? resolve(process.env.WASM2MOON_AOT_DIR)
   : resolve(repoRoot, "_build/pages-kernel-aot");
+const smpAotWorkDir = process.env.WASM2MOON_SMP_AOT_DIR
+  ? resolve(process.env.WASM2MOON_SMP_AOT_DIR)
+  : resolve(repoRoot, "_build/pages-kernel-smp-aot");
+const virglAotWorkDir = process.env.WASM2MOON_VIRGL_AOT_DIR
+  ? resolve(process.env.WASM2MOON_VIRGL_AOT_DIR)
+  : resolve(repoRoot, "_build/pages-virgl-aot");
+const kwvkNagaAotWorkDir = process.env.WASM2MOON_KWVK_NAGA_AOT_DIR
+  ? resolve(process.env.WASM2MOON_KWVK_NAGA_AOT_DIR)
+  : resolve(repoRoot, "_build/pages-kwvk-naga-aot");
 
 const wlandPkgDir = new URL("./wland/", nodeModulesDir);
 const wlandWasmPath = fileURLToPath(new URL("dist/wland.wasm", wlandPkgDir));
@@ -38,15 +55,48 @@ const SIDEBYSIDE_CLOSURES = {
 };
 const closuresVendorDir = new URL("../../docs/vendor/closures/", import.meta.url);
 
-// 1. Stage unkernel JS host drivers & licenses WITHOUT unkernel.wasm
-//    (browser demos execute the wasm2moon-transpiled Async Split-ESM kernel instead).
+async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode, includeCustomSections = false }) {
+  const hasPrebuilt = Boolean(process.env[envVar]);
+  if (!hasPrebuilt && !existsSync(wasmPath)) {
+    await rm(outDir, { recursive: true, force: true });
+    console.log(`[stage-pages] Skipping optional ${label} (${wasmPath} not present)`);
+    return false;
+  }
+
+  if (!hasPrebuilt) {
+    console.log(`[stage-pages] Transpiling ${label} with wasm2moon -> ${aotDir}`);
+    execFileSync(
+      "moon",
+      ["run", "cmd/aot-build", "--target", "native", "--", wasmPath, aotDir],
+      { cwd: repoRoot, stdio: "inherit" },
+    );
+  } else {
+    console.log(`[stage-pages] Reusing pre-transpiled ${label} wasm2moon AOT project at ${aotDir}`);
+  }
+
+  console.log(`[stage-pages] Building ${mode === "async" ? "Async" : "Sync"} Split-ESM ${label} bundle -> ${outDir}`);
+  await rm(outDir, { recursive: true, force: true });
+  const args = [
+    resolve(repoRoot, "scripts/aot/build_split_js.py"),
+    mode === "async" ? "--async" : "--runtime",
+  ];
+  if (includeCustomSections && existsSync(wasmPath)) {
+    args.push("--wasm-custom-sections", wasmPath);
+  }
+  args.push(aotDir, outDir);
+  execFileSync("python3", args, { cwd: repoRoot, stdio: "inherit" });
+  return true;
+}
+
+// 1. Stage unkernel JS host drivers & licenses WITHOUT any .wasm binaries
+//    (browser demos execute the wasm2moon-transpiled Split-ESM bundles instead).
 const image = await verifiedAlpineImage();
 await rm(vendorDir, { recursive: true, force: true });
 await mkdir(vendorDir, { recursive: true });
 for (const name of ["dist", "LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"]) {
   await cp(new URL(name, packageDir), new URL(name, vendorDir), {
     recursive: true,
-    filter: (src) => basename(src) !== "unkernel.wasm",
+    filter: (src) => !basename(src).endsWith(".wasm"),
   });
 }
 await cp(image, new URL("alpine.erofs", vendorDir));
@@ -58,7 +108,7 @@ await mkdir(wlandVendorDir, { recursive: true });
 for (const name of ["dist", "LICENSE"]) {
   await cp(new URL(name, wlandPkgDir), new URL(name, wlandVendorDir), {
     recursive: true,
-    filter: (src) => basename(src) !== "wland.wasm",
+    filter: (src) => !basename(src).endsWith(".wasm"),
   });
 }
 const wlandrBr = await readFile(new URL("dist/wlandr-linux-arm64.br", wlandPkgDir));
@@ -86,56 +136,56 @@ for (const [file, expectedSha256] of Object.entries(SIDEBYSIDE_CLOSURES)) {
 }
 
 // 5. Transpile unkernel.wasm via f4ah6o/wasm2moon (Pure MoonBit) -> Async Split-ESM JS.
-if (!process.env.WASM2MOON_AOT_DIR) {
-  console.log(`[stage-pages] Transpiling Linux 7.x kernel with wasm2moon -> ${aotWorkDir}`);
-  execFileSync(
-    "moon",
-    ["run", "cmd/aot-build", "--target", "native", "--", unkernelWasmPath, aotWorkDir],
-    { cwd: repoRoot, stdio: "inherit" },
-  );
-} else {
-  console.log(`[stage-pages] Reusing pre-transpiled wasm2moon AOT project at ${aotWorkDir}`);
-}
+await transpileSplitEsm({
+  label: "Linux 7.x kernel",
+  wasmPath: unkernelWasmPath,
+  aotDir: aotWorkDir,
+  envVar: "WASM2MOON_AOT_DIR",
+  outDir: kernelOutDir,
+  mode: "async",
+  includeCustomSections: true,
+});
 
-console.log(`[stage-pages] Building Async Split-ESM kernel bundle -> ${kernelOutDir}`);
-await rm(kernelOutDir, { recursive: true, force: true });
-execFileSync(
-  "python3",
-  [
-    resolve(repoRoot, "scripts/aot/build_split_js.py"),
-    "--async",
-    "--wasm-custom-sections",
-    unkernelWasmPath,
-    aotWorkDir,
-    kernelOutDir,
-  ],
-  { cwd: repoRoot, stdio: "inherit" },
-);
+// 5b. Transpile unkernel-smp.wasm (SMP multi-core with Wasm threads/atomics) -> Async Split-ESM JS.
+await transpileSplitEsm({
+  label: "Linux 7.x SMP kernel",
+  wasmPath: unkernelSmpWasmPath,
+  aotDir: smpAotWorkDir,
+  envVar: "WASM2MOON_SMP_AOT_DIR",
+  outDir: kernelSmpOutDir,
+  mode: "async",
+  includeCustomSections: true,
+});
 
 // 6. Transpile wland.wasm via f4ah6o/wasm2moon (Pure MoonBit) -> Sync Split-ESM JS.
-if (!process.env.WASM2MOON_WLAND_AOT_DIR) {
-  console.log(`[stage-pages] Transpiling wland Wayland compositor with wasm2moon -> ${wlandAotDir}`);
-  execFileSync(
-    "moon",
-    ["run", "cmd/aot-build", "--target", "native", "--", wlandWasmPath, wlandAotDir],
-    { cwd: repoRoot, stdio: "inherit" },
-  );
-} else {
-  console.log(`[stage-pages] Reusing pre-transpiled wland wasm2moon AOT project at ${wlandAotDir}`);
-}
+await transpileSplitEsm({
+  label: "wland Wayland compositor",
+  wasmPath: wlandWasmPath,
+  aotDir: wlandAotDir,
+  envVar: "WASM2MOON_WLAND_AOT_DIR",
+  outDir: wlandOutDir,
+  mode: "sync",
+});
 
-console.log(`[stage-pages] Building Sync Split-ESM wland bundle -> ${wlandOutDir}`);
-await rm(wlandOutDir, { recursive: true, force: true });
-execFileSync(
-  "python3",
-  [
-    resolve(repoRoot, "scripts/aot/build_split_js.py"),
-    "--runtime",
-    wlandAotDir,
-    wlandOutDir,
-  ],
-  { cwd: repoRoot, stdio: "inherit" },
-);
+// 6b. Transpile virgl.wasm (WebGL2 virglrenderer GPU passthrough) -> Sync Split-ESM JS.
+await transpileSplitEsm({
+  label: "virgl WebGL2 GPU passthrough",
+  wasmPath: virglWasmPath,
+  aotDir: virglAotWorkDir,
+  envVar: "WASM2MOON_VIRGL_AOT_DIR",
+  outDir: virglOutDir,
+  mode: "sync",
+});
+
+// 6c. Transpile kwvk-naga.wasm (WebGPU SPIR-V -> WGSL shader translator) -> Sync Split-ESM JS.
+await transpileSplitEsm({
+  label: "kwvk-naga WebGPU shader translator",
+  wasmPath: kwvkNagaWasmPath,
+  aotDir: kwvkNagaAotWorkDir,
+  envVar: "WASM2MOON_KWVK_NAGA_AOT_DIR",
+  outDir: kwvkNagaOutDir,
+  mode: "sync",
+});
 
 // 7. Copy THIRD_PARTY_NOTICES.md into docs/ so GitHub Pages serves it alongside the demos.
 await cp(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), new URL("../../docs/THIRD_PARTY_NOTICES.md", import.meta.url));

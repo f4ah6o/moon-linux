@@ -17,9 +17,24 @@ export function resolveWasm2MoonKernelUrl(basePath = DEFAULT_BASE_PATH) {
   return new URL("../vendor/wasm2moon-kernel/", `https://example.invalid${base}`).pathname;
 }
 
+export function resolveWasm2MoonKernelSmpUrl(basePath = DEFAULT_BASE_PATH) {
+  const base = normalizeBase(basePath);
+  return new URL("../vendor/wasm2moon-kernel-smp/", `https://example.invalid${base}`).pathname;
+}
+
 export function resolveWasm2MoonWlandUrl(basePath = DEFAULT_BASE_PATH) {
   const base = normalizeBase(basePath);
   return new URL("../vendor/wasm2moon-wland/", `https://example.invalid${base}`).pathname;
+}
+
+export function resolveWasm2MoonVirglUrl(basePath = DEFAULT_BASE_PATH) {
+  const base = normalizeBase(basePath);
+  return new URL("../vendor/wasm2moon-virgl/", `https://example.invalid${base}`).pathname;
+}
+
+export function resolveWasm2MoonKwvkNagaUrl(basePath = DEFAULT_BASE_PATH) {
+  const base = normalizeBase(basePath);
+  return new URL("../vendor/wasm2moon-kwvk-naga/", `https://example.invalid${base}`).pathname;
 }
 
 function escapeRegExp(s) {
@@ -33,6 +48,15 @@ function replaceOnce(src, target, replacement, label) {
   return src.replace(target, replacement);
 }
 
+async function fileExists(p) {
+  try {
+    await stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function patchKernelScript(src) {
   return replaceOnce(
     src,
@@ -42,7 +66,7 @@ export function patchKernelScript(src) {
   );
 }
 
-export function patchIndexHtml(src) {
+export function patchIndexHtml(src, { injectCoi = false } = {}) {
   let out = src;
   out = replaceOnce(
     out,
@@ -62,6 +86,14 @@ export function patchIndexHtml(src) {
     '<link rel="manifest" href="./manifest.webmanifest">',
     "web/index.html (manifest)",
   );
+  if (injectCoi && !out.includes("coi-serviceworker.js")) {
+    const coiTag = '<script src="./coi-serviceworker.js"></script>';
+    if (out.includes("</head>")) {
+      out = out.replace("</head>", `${coiTag}\n</head>`);
+    } else {
+      out = `${out}\n${coiTag}\n`;
+    }
+  }
   return out;
 }
 
@@ -108,20 +140,22 @@ export function patchPreviewTs(src) {
   return out;
 }
 
-export function patchConfigTs(src) {
+export function patchConfigTs(src, { enableSmp = false } = {}) {
   let out = src;
-  out = replaceOnce(
-    out,
-    'const workerDefault = !inlineOnce && typeof SharedArrayBuffer === "function" && crossOriginIsolated === true && typeof Worker === "function";',
-    'const workerDefault = false; // wasm2moon Async Split-ESM runs inline without unkernel.wasm',
-    "web/src/config.ts (workerDefault)",
-  );
-  out = replaceOnce(
-    out,
-    'const workerParam = workerAsked ? params.get("worker") === "1" : workerDefault;',
-    'const workerParam = false;',
-    "web/src/config.ts (workerParam)",
-  );
+  if (!enableSmp) {
+    out = replaceOnce(
+      out,
+      'const workerDefault = !inlineOnce && typeof SharedArrayBuffer === "function" && crossOriginIsolated === true && typeof Worker === "function";',
+      'const workerDefault = false; // wasm2moon Async Split-ESM runs inline without unkernel.wasm',
+      "web/src/config.ts (workerDefault)",
+    );
+    out = replaceOnce(
+      out,
+      'const workerParam = workerAsked ? params.get("worker") === "1" : workerDefault;',
+      'const workerParam = false;',
+      "web/src/config.ts (workerParam)",
+    );
+  }
   out = replaceOnce(
     out,
     'jit: params.get("jit") !== "0",',
@@ -131,20 +165,23 @@ export function patchConfigTs(src) {
   return out;
 }
 
-export function patchSdkTs(src) {
+export function patchSdkTs(src, { enableSmp = false } = {}) {
   let out = src;
   out = replaceOnce(
     out,
     'import { glUrl, kernelSmpUrl, kernelUrl, vkShaderUrl } from "virtual:unkernel-kernel";',
-    'import { glUrl, kernelSmpUrl, kernelUrl, vkShaderUrl } from "virtual:unkernel-kernel";\nimport { installWasm2MoonRuntime, loadWasm2MoonKernel } from "./aot-host.mjs";\n\ninstallWasm2MoonRuntime();',
+    'import { glUrl, kernelSmpUrl, kernelUrl, vkShaderUrl } from "virtual:unkernel-kernel";\nimport { installWasm2MoonRuntime, loadWasm2MoonKernel, loadWasm2MoonModule } from "./aot-host.mjs";\n\ninstallWasm2MoonRuntime();',
     "web/src/sdk.ts (aot-host import)",
   );
+  const createKernelCall = enableSmp
+    ? "return createKernelOn(platform, opts);"
+    : "return createKernelOn(platform, { ...opts, worker: false });";
   out = replaceOnce(
     out,
     'export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {\n\treturn createKernelOn(platform, opts);\n}',
     `export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {
 \tinstallWasm2MoonRuntime();
-\treturn createKernelOn(platform, { ...opts, worker: false });
+\t${createKernelCall}
 }
 
 export async function checkSupport() {
@@ -166,7 +203,9 @@ export async function loadKernelModule(
 \tconst resolved = source instanceof URL ? source : new URL(String(source), globalThis.location.href);
 \tconst what = opts?.what ?? "kernel";
 \topts?.onProgress?.({ what, url: resolved.href, loaded: 0, total: 1, done: false });
-\tconst mod = await loadWasm2MoonKernel(resolved);
+\tconst mod = what === "kernel" || what === "kernel-smp"
+\t\t? await loadWasm2MoonKernel(resolved)
+\t\t: await loadWasm2MoonModule(resolved, { initData: false });
 \topts?.onProgress?.({ what, url: resolved.href, loaded: 1, total: 1, done: true });
 \treturn mod;
 }`,
@@ -259,8 +298,25 @@ export function patchManifest(src, basePath = DEFAULT_BASE_PATH) {
   return `${JSON.stringify(manifest, null, "\t")}\n`;
 }
 
-export function generateStaticViteConfig(basePath = DEFAULT_BASE_PATH) {
+export function generateStaticViteConfig(
+  basePath = DEFAULT_BASE_PATH,
+  { hasSmp = false, hasVirgl = false, hasKwvkNaga = false } = {},
+) {
   const wasm2moonKernelUrl = resolveWasm2MoonKernelUrl(basePath);
+  const wasm2moonKernelSmpUrl = resolveWasm2MoonKernelSmpUrl(basePath);
+  const wasm2moonVirglUrl = resolveWasm2MoonVirglUrl(basePath);
+  const wasm2moonKwvkNagaUrl = resolveWasm2MoonKwvkNagaUrl(basePath);
+
+  const kernelSmpExport = hasSmp
+    ? `\`export const kernelSmpUrl = new URL(\${JSON.stringify(wasm2moonKernelSmpUrl)}, globalThis.location.href);\``
+    : '"export const kernelSmpUrl = null;"';
+  const glUrlExport = hasVirgl
+    ? `\`export const glUrl = new URL(\${JSON.stringify(wasm2moonVirglUrl)}, globalThis.location.href);\``
+    : '"export const glUrl = null;"';
+  const vkShaderExport = hasKwvkNaga
+    ? `\`export const vkShaderUrl = new URL(\${JSON.stringify(wasm2moonKwvkNagaUrl)}, globalThis.location.href);\``
+    : '"export const vkShaderUrl = null;"';
+
   return `// Auto-generated by moon-linux scripts/build-unkernel-desktop.mjs
 // Builds pithings/unkernel/web as a static GitHub Pages bundle backed by
 // moon-linux's wasm2moon Async Split-ESM kernel (zero .wasm files, no JSPI).
@@ -281,6 +337,9 @@ const CSS_PACKAGES = ["@fontsource-variable/geist", "@fontsource-variable/geist-
 const base = (process.env.KW_BASE || "/moon-linux/unkernel/").replace(/\\/?$/, "/");
 const outDir = path.resolve(import.meta.dirname, process.env.KW_OUT_DIR || "dist-pages");
 const wasm2moonKernelUrl = ${JSON.stringify(wasm2moonKernelUrl)};
+const wasm2moonKernelSmpUrl = ${JSON.stringify(wasm2moonKernelSmpUrl)};
+const wasm2moonVirglUrl = ${JSON.stringify(wasm2moonVirglUrl)};
+const wasm2moonKwvkNagaUrl = ${JSON.stringify(wasm2moonKwvkNagaUrl)};
 
 const git = (...args: string[]) => {
 \ttry {
@@ -337,9 +396,9 @@ function wasm2moonKernelPlugin(): Plugin {
 \t\t\tconst distros = s.distros.map(({ name, url, size, imageId }) => ({ name, url, size, ...(imageId ? { imageId } : {}) }));
 \t\t\treturn [
 \t\t\t\t\`export const kernelUrl = new URL(\${JSON.stringify(wasm2moonKernelUrl)}, globalThis.location.href);\`,
-\t\t\t\t"export const kernelSmpUrl = null;",
-\t\t\t\t"export const glUrl = null;",
-\t\t\t\t"export const vkShaderUrl = null;",
+\t\t\t\t${kernelSmpExport},
+\t\t\t\t${glUrlExport},
+\t\t\t\t${vkShaderExport},
 \t\t\t\t\`export const distros = \${JSON.stringify(distros)};\`,
 \t\t\t\t'export const kernelFrom = "wasm2moon Async Split-ESM (no unkernel.wasm, no JSPI)";',
 \t\t\t].join("\\n");
@@ -347,10 +406,20 @@ function wasm2moonKernelPlugin(): Plugin {
 \t\ttransform: {
 \t\t\torder: "pre",
 \t\t\thandler(code, moduleId) {
-\t\t\t\tif (!moduleId.includes("/wland/") || !code.includes("wland.wasm")) return null;
-\t\t\t\tconst rewritten = code
-\t\t\t\t\t.replaceAll('new URL("wland.wasm", import.meta.url)', "undefined")
-\t\t\t\t\t.replaceAll('new URL("wland.wasm",import.meta.url)', "undefined");
+\t\t\t\tif (!code.includes(".wasm")) return null;
+\t\t\t\tlet rewritten = code;
+\t\t\t\tif (moduleId.includes("/wland/") && rewritten.includes("wland.wasm")) {
+\t\t\t\t\trewritten = rewritten
+\t\t\t\t\t\t.replaceAll('new URL("wland.wasm", import.meta.url)', "undefined")
+\t\t\t\t\t\t.replaceAll('new URL("wland.wasm",import.meta.url)', "undefined");
+\t\t\t\t}
+\t\t\t\tfor (const wasmName of ["virgl.wasm", "kwvk-naga.wasm"]) {
+\t\t\t\t\tif (rewritten.includes(wasmName)) {
+\t\t\t\t\t\trewritten = rewritten
+\t\t\t\t\t\t\t.replaceAll(\`new URL("\${wasmName}", import.meta.url)\`, "undefined")
+\t\t\t\t\t\t\t.replaceAll(\`new URL("\${wasmName}",import.meta.url)\`, "undefined");
+\t\t\t\t\t}
+\t\t\t\t}
 \t\t\t\treturn rewritten === code ? null : rewritten;
 \t\t\t},
 \t\t},
@@ -446,6 +515,7 @@ export async function buildUnkernelDesktop() {
   const aotHostPath = path.resolve(repoRoot, "docs/aot-host.mjs");
   const wasm2moonIndexPath = path.resolve(repoRoot, "docs/vendor/wasm2moon-kernel/index.mjs");
   const wasm2moonWlandIndexPath = path.resolve(repoRoot, "docs/vendor/wasm2moon-wland/index.mjs");
+  const coiSwPath = path.resolve(repoRoot, "docs/coi-serviceworker.js");
 
   await stat(webDir);
   await stat(kernelPath);
@@ -453,6 +523,11 @@ export async function buildUnkernelDesktop() {
   await stat(aotHostPath);
   await stat(wasm2moonIndexPath);
   await stat(wasm2moonWlandIndexPath);
+
+  const hasSmp = await fileExists(path.resolve(repoRoot, "docs/vendor/wasm2moon-kernel-smp/index.mjs"));
+  const hasVirgl = await fileExists(path.resolve(repoRoot, "docs/vendor/wasm2moon-virgl/index.mjs"));
+  const hasKwvkNaga = await fileExists(path.resolve(repoRoot, "docs/vendor/wasm2moon-kwvk-naga/index.mjs"));
+  const hasCoiSw = await fileExists(coiSwPath);
 
   const distrosTmp = await mkdtemp(path.join(tmpdir(), "moon-linux-unkernel-distros-"));
   try {
@@ -462,19 +537,25 @@ export async function buildUnkernelDesktop() {
     await writeFile(path.join(webDir, "src/aot-host.mjs"), aotHostSrc, "utf8");
 
     await patchFile(path.join(webDir, "scripts/kernel.ts"), patchKernelScript);
-    await patchFile(path.join(webDir, "index.html"), patchIndexHtml);
+    await patchFile(path.join(webDir, "index.html"), (s) => patchIndexHtml(s, { injectCoi: hasSmp && hasCoiSw }));
     await patchFile(path.join(webDir, "src/components/About.tsx"), patchAboutTsx);
     await patchFile(path.join(webDir, "src/sw.ts"), patchSwTs);
     await patchFile(path.join(webDir, "src/preview.ts"), patchPreviewTs);
-    await patchFile(path.join(webDir, "src/config.ts"), patchConfigTs);
-    await patchFile(path.join(webDir, "src/sdk.ts"), patchSdkTs);
+    await patchFile(path.join(webDir, "src/config.ts"), (s) => patchConfigTs(s, { enableSmp: hasSmp }));
+    await patchFile(path.join(webDir, "src/sdk.ts"), (s) => patchSdkTs(s, { enableSmp: hasSmp }));
     await patchFile(path.join(webDir, "src/main.tsx"), patchMainTsx);
     await patchFile(path.join(webDir, "src/wayland.ts"), (s) => patchWaylandTs(s, basePath));
     await patchFile(path.join(webDir, "public/vm-sw.js"), (s) => patchVmSwJs(s, basePath));
     await patchFile(path.join(webDir, "public/manifest.webmanifest"), (s) => patchManifest(s, basePath));
-    await writeFile(path.join(webDir, "vite.pages.config.ts"), generateStaticViteConfig(basePath), "utf8");
+    await writeFile(
+      path.join(webDir, "vite.pages.config.ts"),
+      generateStaticViteConfig(basePath, { hasSmp, hasVirgl, hasKwvkNaga }),
+      "utf8",
+    );
 
-    console.log(`[build-unkernel-desktop] Building wasm2moon-backed pithings/unkernel/web -> ${outDir} (base=${basePath})`);
+    console.log(
+      `[build-unkernel-desktop] Building wasm2moon-backed pithings/unkernel/web -> ${outDir} (base=${basePath}, smp=${hasSmp}, gl=${hasVirgl}, vk=${hasKwvkNaga})`,
+    );
     execFileSync(
       "pnpm",
       ["-C", webDir, "exec", "vite", "build", "--config", "vite.pages.config.ts"],
@@ -486,8 +567,8 @@ export async function buildUnkernelDesktop() {
           KW_LOCAL: "1",
           KW_KERNEL: kernelPath,
           KW_DISTROS: distrosTmp,
-          KW_GL: "0",
-          KW_VK: "0",
+          KW_GL: hasVirgl ? "1" : "0",
+          KW_VK: hasKwvkNaga ? "1" : "0",
           KW_BASE: basePath,
           KW_OUT_DIR: outDir,
         },
@@ -496,6 +577,9 @@ export async function buildUnkernelDesktop() {
 
     for (const file of ["LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"]) {
       await cp(path.join(upstreamDir, file), path.join(outDir, file));
+    }
+    if (hasSmp && hasCoiSw) {
+      await cp(coiSwPath, path.join(outDir, "coi-serviceworker.js"));
     }
 
     await stat(path.join(outDir, "index.html"));
