@@ -23,6 +23,8 @@ import {
   loadSplitAotModule,
   runAotHostDiagnostics,
   selectBestDiskBackend,
+  installWasm2MoonRuntime,
+  createWasm2MoonModule,
 } from "../../docs/aot-host.mjs";
 
 function writeReq(mem, reqPtr, { devIdx, op, sector, nbytes, segments = [] }) {
@@ -318,4 +320,65 @@ test("createVsockHost streams moon-crc32 (1001), moon-info (1002), moon-rle (100
   });
   assert.equal(typeof host.hostBindings.unkernel_wasm_driver_vsock_send, "function");
   assert.equal(typeof host.hostBindings.unkernel_wasm_driver_vsock_recv, "function");
+});
+
+test("installWasm2MoonRuntime + createWasm2MoonModule instantiate async Split-ESM without JSPI while preserving real Wasm", async () => {
+  installWasm2MoonRuntime();
+
+  const customBytes = new TextEncoder().encode("console=ttyS0");
+  const mod = createWasm2MoonModule({
+    splitIndex: {
+      EXPORTS: { _start: ["fn_sig_0", 0] },
+      GLOBAL_EXPORTS: {},
+      createRuntime({ memory, host }) {
+        return {
+          memory,
+          host,
+          fn_sig_0: [
+            async (rt) => {
+              return await rt.host.unkernel_wasm_switch_to(rt, 20, 22);
+            },
+          ],
+        };
+      },
+      async initRuntime(rt) {
+        return rt;
+      },
+    },
+    customSections: { "unkernel.cmdline": customBytes },
+    dataBin: new Uint8Array([1, 2, 3, 4]),
+  });
+
+  // Custom sections & module reflection work via shimmed WebAssembly.Module.*
+  const sections = WebAssembly.Module.customSections(mod, "unkernel.cmdline");
+  assert.equal(sections.length, 1);
+  assert.equal(new TextDecoder().decode(new Uint8Array(sections[0])), "console=ttyS0");
+  assert.ok(WebAssembly.Module.imports(mod).some((i) => i.module === "env" && i.name === "memory"));
+  assert.ok(WebAssembly.Module.exports(mod).some((e) => e.name === "_start" && e.kind === "function"));
+
+  // Async suspending import + promising export work without native JSPI
+  const suspendingFn = new WebAssembly.Suspending(async (a, b) => {
+    await new Promise((r) => setTimeout(r, 5));
+    return a + b;
+  });
+  const mem = new WebAssembly.Memory({ initial: 1 });
+  const inst = await WebAssembly.instantiate(mod, {
+    env: { memory: mem },
+    unkernel: { wasm_switch_to: suspendingFn },
+  });
+  const start = WebAssembly.promising(inst.exports._start);
+  assert.equal(await start(), 42);
+
+  // Real WebAssembly.Module continues to work unmodified
+  const tinyWasm = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,
+    0x03, 0x02, 0x01, 0x00,
+    0x07, 0x05, 0x01, 0x01, 0x66, 0x00, 0x00,
+    0x0a, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2a, 0x0b,
+  ]);
+  const realMod = await WebAssembly.compile(tinyWasm);
+  assert.deepEqual(WebAssembly.Module.exports(realMod), [{ name: "f", kind: "function" }]);
+  const realInst = await WebAssembly.instantiate(realMod, {});
+  assert.equal(realInst.exports.f(), 42);
 });
