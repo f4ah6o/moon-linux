@@ -456,6 +456,220 @@ export function createJspiSwitchHost({ onFork, env = globalThis } = {}) {
  * Loads a `wasm2moon` split-ESM project (`_split_js/index.mjs`) and wires all
  * chunk functions into `rt.fn_sig_*`, attaching `kwblk` and JSPI host bindings.
  */
+
+export const VSOCK_HOST_CID = 2n;
+export const VSOCK_GUEST_CID = 3n;
+export const VSOCK_TYPE_STREAM = 1;
+export const VSOCK_OP_REQUEST = 1;
+export const VSOCK_OP_RESPONSE = 2;
+export const VSOCK_OP_RST = 3;
+export const VSOCK_OP_SHUTDOWN = 4;
+export const VSOCK_OP_RW = 5;
+export const VSOCK_OP_CREDIT_UPDATE = 6;
+export const VSOCK_OP_CREDIT_REQUEST = 7;
+export const VSOCK_SHUTDOWN_RCV = 1;
+export const VSOCK_SHUTDOWN_SEND = 2;
+export const VSOCK_BUF_ALLOC = 262144;
+export const VSOCK_IRQ_BIT = 64;
+
+const CRC32_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i >>> 0;
+    for (let j = 0; j < 8; j++) {
+      c = (c & 1) !== 0 ? (0xedb88320 ^ (c >>> 1)) >>> 0 : c >>> 1;
+    }
+    tbl[i] = c;
+  }
+  return tbl;
+})();
+
+function rleCompress(chunks) {
+  let total = 0;
+  for (const c of chunks) total += c.byteLength;
+  const flat = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    flat.set(c, off);
+    off += c.byteLength;
+  }
+  const out = [];
+  for (let i = 0; i < flat.length; ) {
+    const b = flat[i];
+    let run = 1;
+    while (i + run < flat.length && flat[i + run] === b && run < 255) run++;
+    out.push(run, b);
+    i += run;
+  }
+  return new Uint8Array(out);
+}
+
+/**
+ * Pure JS AF_VSOCK host (`kwvsock`, IRQ bit 6) mirroring `aot/vsock.mbt`.
+ * Built-in ports (CID 2): 1000=echo, 1001=moon-crc32, 1002=moon-info, 1003=moon-rle.
+ */
+export function createVsockHost({
+  runtimeLabel = "moon-linux Split-ESM AOT (wasm2moon)",
+  services = {},
+} = {}) {
+  const rxQueue = [];
+  let rxHead = 0;
+  const conns = [];
+  const customServices = new Map(
+    Object.entries(services).map(([port, fn]) => [Number(port), fn]),
+  );
+  const encoder = new TextEncoder();
+
+  function enqueuePkt(mem, irqAddr, dstPort, srcPort, op, flags, fwdCnt, payload = new Uint8Array(0)) {
+    const pkt = new Uint8Array(44 + payload.byteLength);
+    const dv = new DataView(pkt.buffer);
+    dv.setBigInt64(0, VSOCK_HOST_CID, true);
+    dv.setBigInt64(8, VSOCK_GUEST_CID, true);
+    dv.setInt32(16, srcPort, true);
+    dv.setInt32(20, dstPort, true);
+    dv.setInt32(24, payload.byteLength, true);
+    dv.setUint16(28, VSOCK_TYPE_STREAM, true);
+    dv.setUint16(30, op, true);
+    dv.setInt32(32, flags, true);
+    dv.setInt32(36, VSOCK_BUF_ALLOC, true);
+    dv.setInt32(40, fwdCnt, true);
+    if (payload.byteLength > 0) pkt.set(payload, 44);
+    rxQueue.push(pkt);
+    if (irqAddr > 0) {
+      const { dv: memDv, bytes } = getGuestMemoryView(mem);
+      if (irqAddr + 4 <= bytes.byteLength) {
+        memDv.setInt32(irqAddr, memDv.getInt32(irqAddr, true) | VSOCK_IRQ_BIT, true);
+      }
+    }
+  }
+
+  function findConn(guestPort, hostPort) {
+    return conns.find((c) => !c.closed && c.guestPort === guestPort && c.hostPort === hostPort) || null;
+  }
+
+  function isSupportedPort(port) {
+    return port === 1000 || port === 1001 || port === 1002 || port === 1003 || customServices.has(port);
+  }
+
+  return {
+    registerService(port, handler) {
+      customServices.set(Number(port), handler);
+    },
+    hasRx() {
+      return rxHead < rxQueue.length;
+    },
+    rxLen() {
+      return rxHead < rxQueue.length ? rxQueue[rxHead].byteLength : 0;
+    },
+    recv(mem, bufPtr, maxLen) {
+      if (rxHead >= rxQueue.length) return 0;
+      const pkt = rxQueue[rxHead++];
+      if (rxHead >= rxQueue.length) {
+        rxQueue.length = 0;
+        rxHead = 0;
+      }
+      const { bytes } = getGuestMemoryView(mem);
+      const n = Math.min(pkt.byteLength, maxLen);
+      const off = Number(bufPtr);
+      if (off >= 0 && n > 0 && off + n <= bytes.byteLength) {
+        bytes.set(pkt.subarray(0, n), off);
+      }
+      return n;
+    },
+    send(mem, hdrPtr, dataPtr, dataLen, irqAddr = 0) {
+      const { bytes, dv } = getGuestMemoryView(mem);
+      const hp = Number(hdrPtr);
+      if (hp < 0 || hp + 44 > bytes.byteLength) return -1;
+      const srcPort = dv.getInt32(hp + 16, true);
+      const dstPort = dv.getInt32(hp + 20, true);
+      const op = dv.getUint16(hp + 30, true);
+      const flags = dv.getInt32(hp + 32, true);
+
+      if (op === VSOCK_OP_REQUEST) {
+        if (isSupportedPort(dstPort)) {
+          const conn = {
+            guestPort: srcPort,
+            hostPort: dstPort,
+            fwdCnt: 0,
+            crc: 0xffffffff,
+            chunks: [],
+            closed: false,
+          };
+          conns.push(conn);
+          enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RESPONSE, 0, 0);
+          if (dstPort === 1002) {
+            const pages = Math.floor(bytes.byteLength / 65536);
+            const mib = Math.floor((pages * 64) / 1024);
+            const msg = `${runtimeLabel}\nmem_pages=${pages} (${mib} MiB)\nservices=1000:echo,1001:moon-crc32,1002:moon-info,1003:moon-rle\n`;
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RW, 0, 0, encoder.encode(msg));
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_SHUTDOWN, VSOCK_SHUTDOWN_SEND | VSOCK_SHUTDOWN_RCV, 0);
+            conn.closed = true;
+          }
+        } else {
+          enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RST, 0, 0);
+        }
+        return 0;
+      }
+
+      const conn = findConn(srcPort, dstPort);
+      if (!conn) {
+        if (op !== VSOCK_OP_RST) {
+          enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RST, 0, 0);
+        }
+        return 0;
+      }
+
+      if (op === VSOCK_OP_RW) {
+        const dp = Number(dataPtr);
+        if (dataLen > 0 && dp >= 0 && dp + dataLen <= bytes.byteLength) {
+          const chunk = bytes.slice(dp, dp + dataLen);
+          conn.fwdCnt += dataLen;
+          if (dstPort === 1000) {
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RW, 0, conn.fwdCnt, chunk);
+          } else if (dstPort === 1001) {
+            let c = conn.crc >>> 0;
+            for (let i = 0; i < chunk.length; i++) {
+              c = (CRC32_TABLE[(c ^ chunk[i]) & 0xff] ^ (c >>> 8)) >>> 0;
+            }
+            conn.crc = c;
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_CREDIT_UPDATE, 0, conn.fwdCnt);
+          } else {
+            conn.chunks.push(chunk);
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_CREDIT_UPDATE, 0, conn.fwdCnt);
+          }
+        }
+      } else if (op === VSOCK_OP_CREDIT_REQUEST) {
+        enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_CREDIT_UPDATE, 0, conn.fwdCnt);
+      } else if (op === VSOCK_OP_SHUTDOWN) {
+        if ((flags & VSOCK_SHUTDOWN_SEND) !== 0) {
+          if (dstPort === 1001) {
+            const hex = ((conn.crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, "0") + "\n";
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RW, 0, conn.fwdCnt, encoder.encode(hex));
+          } else if (dstPort === 1003) {
+            enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RW, 0, conn.fwdCnt, rleCompress(conn.chunks));
+          } else if (customServices.has(dstPort)) {
+            let total = 0;
+            for (const c of conn.chunks) total += c.byteLength;
+            const flat = new Uint8Array(total);
+            let off = 0;
+            for (const c of conn.chunks) { flat.set(c, off); off += c.byteLength; }
+            const res = customServices.get(dstPort)(flat);
+            const respBytes = res instanceof Uint8Array ? res : encoder.encode(String(res ?? ""));
+            if (respBytes.byteLength > 0) {
+              enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_RW, 0, conn.fwdCnt, respBytes);
+            }
+          }
+          enqueuePkt(mem, irqAddr, srcPort, dstPort, VSOCK_OP_SHUTDOWN, VSOCK_SHUTDOWN_SEND | VSOCK_SHUTDOWN_RCV, conn.fwdCnt);
+          conn.closed = true;
+        }
+      } else if (op === VSOCK_OP_RST) {
+        conn.closed = true;
+      }
+      return 0;
+    },
+  };
+}
+
 export async function loadSplitAotModule({
   indexUrl = null,
   splitModule = null,
@@ -474,11 +688,18 @@ export async function loadSplitAotModule({
     kwblk.attach(d.label, d.backend, { readOnly: Boolean(d.readOnly) });
   }
   const switcher = createJspiSwitchHost({ onFork });
+  const vsock = createVsockHost();
 
   const hostBindings = {
     unkernel_wasm_driver_block_info: (mem, idx, outPtr) => kwblk.info(mem, idx, outPtr),
     unkernel_wasm_driver_block_submit: (mem, reqPtr) => kwblk.submit(mem, reqPtr),
     unkernel_wasm_driver_block_reap: () => kwblk.reap(),
+    unkernel_wasm_driver_vsock_init: () => 0,
+    unkernel_wasm_driver_vsock_send: (mem, hdrPtr, dataPtr, dataLen) =>
+      vsock.send(mem, hdrPtr, dataPtr, dataLen, Number(rt?.g_3 ?? 0)),
+    unkernel_wasm_driver_vsock_rx_len: () => vsock.rxLen(),
+    unkernel_wasm_driver_vsock_recv: (mem, bufPtr, maxLen) => vsock.recv(mem, bufPtr, maxLen),
+    unkernel_wasm_driver_vsock_keep: () => 0,
     unkernel_wasm_switch_to: switcher.importFn,
   };
 
@@ -486,6 +707,7 @@ export async function loadSplitAotModule({
     rt,
     chunks: mod.chunks || {},
     kwblk,
+    vsock,
     switcher,
     hostBindings,
     capabilities: detectAotHostCapabilities(),
