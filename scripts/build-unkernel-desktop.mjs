@@ -17,6 +17,11 @@ export function resolveWasm2MoonKernelUrl(basePath = DEFAULT_BASE_PATH) {
   return new URL("../vendor/wasm2moon-kernel/", `https://example.invalid${base}`).pathname;
 }
 
+export function resolveWasm2MoonWlandUrl(basePath = DEFAULT_BASE_PATH) {
+  const base = normalizeBase(basePath);
+  return new URL("../vendor/wasm2moon-wland/", `https://example.invalid${base}`).pathname;
+}
+
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -137,7 +142,12 @@ export function patchSdkTs(src) {
   out = replaceOnce(
     out,
     'export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {\n\treturn createKernelOn(platform, opts);\n}',
-    `export async function checkSupport() {
+    `export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {
+\tinstallWasm2MoonRuntime();
+\treturn createKernelOn(platform, { ...opts, worker: false });
+}
+
+export async function checkSupport() {
 \tconst bigint = typeof BigInt === "function";
 \treturn {
 \t\tok: bigint,
@@ -148,18 +158,17 @@ export function patchSdkTs(src) {
 \t};
 }
 
-export async function loadKernelModule(source: string | URL, opts?: { onProgress?: (p: { stage: string; loaded: number; total: number }) => void }) {
+export async function loadKernelModule(
+\tsource: string | URL,
+\topts?: { what?: string; onProgress?: (p: { what: string; url: string; loaded: number; total: number; done: boolean }) => void },
+) {
 \tinstallWasm2MoonRuntime();
 \tconst resolved = source instanceof URL ? source : new URL(String(source), globalThis.location.href);
-\topts?.onProgress?.({ stage: "download", loaded: 0, total: 1 });
+\tconst what = opts?.what ?? "kernel";
+\topts?.onProgress?.({ what, url: resolved.href, loaded: 0, total: 1, done: false });
 \tconst mod = await loadWasm2MoonKernel(resolved);
-\topts?.onProgress?.({ stage: "download", loaded: 1, total: 1 });
+\topts?.onProgress?.({ what, url: resolved.href, loaded: 1, total: 1, done: true });
 \treturn mod;
-}
-
-export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {
-\tinstallWasm2MoonRuntime();
-\treturn createKernelOn(platform, { ...opts, worker: false });
 }`,
     "web/src/sdk.ts (createKernel & wasm2moon overrides)",
   );
@@ -175,13 +184,30 @@ export function patchMainTsx(src) {
   );
 }
 
-export function patchAotHostForVite(src) {
+export function patchWaylandTs(src, basePath = DEFAULT_BASE_PATH) {
+  const wlandUrl = resolveWasm2MoonWlandUrl(basePath);
   return replaceOnce(
+    src,
+    'const [W, { default: wasm }, km] = await Promise.all([import("wland/client"), import("wland/wland.wasm?url"), initialKeymap(log)]);',
+    `const [W, { installWasm2MoonRuntime, loadWasm2MoonSyncModule }, km] = await Promise.all([import("wland/client"), import("./aot-host.mjs"), initialKeymap(log)]);
+\t\tinstallWasm2MoonRuntime();
+\t\tconst wasm = (await loadWasm2MoonSyncModule(new URL(${JSON.stringify(wlandUrl)}, globalThis.location.href))) as unknown as WebAssembly.Module;`,
+    "web/src/wayland.ts (wasm2moon wland)",
+  );
+}
+
+export function patchAotHostForVite(src) {
+  let out = replaceOnce(
     src,
     'import(new URL("index.mjs", base).href),',
     'import(/* @vite-ignore */ new URL("index.mjs", base).href),',
     "docs/aot-host.mjs (vite-ignore dynamic import)",
   );
+  out = out.replaceAll(
+    'import("node:fs/promises")',
+    'import(/* @vite-ignore */ ["node", "fs/promises"].join(":"))',
+  );
+  return out;
 }
 
 export function patchVmSwJs(src, basePath = DEFAULT_BASE_PATH) {
@@ -318,6 +344,16 @@ function wasm2moonKernelPlugin(): Plugin {
 \t\t\t\t'export const kernelFrom = "wasm2moon Async Split-ESM (no unkernel.wasm, no JSPI)";',
 \t\t\t].join("\\n");
 \t\t},
+\t\ttransform: {
+\t\t\torder: "pre",
+\t\t\thandler(code, moduleId) {
+\t\t\t\tif (!moduleId.includes("/wland/") || !code.includes("wland.wasm")) return null;
+\t\t\t\tconst rewritten = code
+\t\t\t\t\t.replaceAll('new URL("wland.wasm", import.meta.url)', "undefined")
+\t\t\t\t\t.replaceAll('new URL("wland.wasm",import.meta.url)', "undefined");
+\t\t\t\treturn rewritten === code ? null : rewritten;
+\t\t\t},
+\t\t},
 \t};
 }
 
@@ -409,12 +445,14 @@ export async function buildUnkernelDesktop() {
   const alpinePath = path.resolve(repoRoot, "docs/vendor/unkernel/alpine.erofs");
   const aotHostPath = path.resolve(repoRoot, "docs/aot-host.mjs");
   const wasm2moonIndexPath = path.resolve(repoRoot, "docs/vendor/wasm2moon-kernel/index.mjs");
+  const wasm2moonWlandIndexPath = path.resolve(repoRoot, "docs/vendor/wasm2moon-wland/index.mjs");
 
   await stat(webDir);
   await stat(kernelPath);
   await stat(alpinePath);
   await stat(aotHostPath);
   await stat(wasm2moonIndexPath);
+  await stat(wasm2moonWlandIndexPath);
 
   const distrosTmp = await mkdtemp(path.join(tmpdir(), "moon-linux-unkernel-distros-"));
   try {
@@ -431,6 +469,7 @@ export async function buildUnkernelDesktop() {
     await patchFile(path.join(webDir, "src/config.ts"), patchConfigTs);
     await patchFile(path.join(webDir, "src/sdk.ts"), patchSdkTs);
     await patchFile(path.join(webDir, "src/main.tsx"), patchMainTsx);
+    await patchFile(path.join(webDir, "src/wayland.ts"), (s) => patchWaylandTs(s, basePath));
     await patchFile(path.join(webDir, "public/vm-sw.js"), (s) => patchVmSwJs(s, basePath));
     await patchFile(path.join(webDir, "public/manifest.webmanifest"), (s) => patchManifest(s, basePath));
     await writeFile(path.join(webDir, "vite.pages.config.ts"), generateStaticViteConfig(basePath), "utf8");
