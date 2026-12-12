@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   KWBLK_ERR_EIO,
   KWBLK_ERR_ENODEV,
@@ -8,12 +12,15 @@ import {
   KWBLK_OP_READ,
   KWBLK_OP_WRITE,
   KWBLK_OP_WRITE_ZEROES,
+  copyFromGuestMemory,
   createIdbDiskBackend,
   createJspiSwitchHost,
   createMemoryDiskBackend,
   createOpfsDiskBackend,
   createPersistentKwBlk,
   createVsockHost,
+  createWasm2MoonKernelDescriptor,
+  instantiateWasm2MoonKernel,
   VSOCK_IRQ_BIT,
   VSOCK_OP_REQUEST,
   VSOCK_OP_RESPONSE,
@@ -381,4 +388,164 @@ test("installWasm2MoonRuntime + createWasm2MoonModule instantiate async Split-ES
   assert.deepEqual(WebAssembly.Module.exports(realMod), [{ name: "f", kind: "function" }]);
   const realInst = await WebAssembly.instantiate(realMod, {});
   assert.equal(realInst.exports.f(), 42);
+});
+
+test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wbg, virgl)", async () => {
+  installWasm2MoonRuntime();
+
+  const calls = [];
+  const mod = createWasm2MoonModule({
+    splitIndex: {
+      ASYNC_MODE: false,
+      IMPORTS: [
+        ["wbg", "__wbg_submit_gpu", "wbg___wbg_submit_gpu"],
+        ["virgl_host", "gl_tex_sub_image_2d", "virgl_host_gl_tex_sub_image_2d"],
+      ],
+      EXPORTS: { run_gpu: ["fn_sig_0", 0] },
+      GLOBAL_EXPORTS: {},
+      createRuntime({ memory, host }) {
+        return {
+          mem: { data: memory ? new Uint8Array(memory.buffer) : new Uint8Array(65536) },
+          host,
+          fn_sig_0: [
+            (rt, cmdId) => {
+              const a = rt.host.wbg___wbg_submit_gpu(rt, cmdId);
+              const b = rt.host.virgl_host_gl_tex_sub_image_2d(rt, cmdId, 256);
+              return a + b;
+            },
+          ],
+        };
+      },
+    },
+  });
+
+  const reflectedImports = WebAssembly.Module.imports(mod);
+  assert.ok(reflectedImports.some((i) => i.module === "wbg" && i.name === "__wbg_submit_gpu"));
+  assert.ok(reflectedImports.some((i) => i.module === "virgl_host" && i.name === "gl_tex_sub_image_2d"));
+
+  const inst = await WebAssembly.instantiate(mod, {
+    wbg: {
+      __wbg_submit_gpu(cmdId) {
+        calls.push(["wbg", cmdId]);
+        return cmdId * 10;
+      },
+    },
+    virgl_host: {
+      gl_tex_sub_image_2d(cmdId, size) {
+        calls.push(["virgl", cmdId, size]);
+        return size;
+      },
+    },
+  });
+
+  assert.equal(inst.exports.run_gpu(7), 326);
+  assert.deepEqual(calls, [
+    ["wbg", 7],
+    ["virgl", 7, 256],
+  ]);
+});
+
+test("SMP SharedArrayBuffer instantiation preserves live memory when initData=false and copyFromGuestMemory returns non-shared ArrayBuffer", async () => {
+  installWasm2MoonRuntime();
+
+  const sharedMem = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+  assert.ok(sharedMem.buffer instanceof SharedArrayBuffer);
+
+  const sharedI32 = new Int32Array(sharedMem.buffer);
+  Atomics.store(sharedI32, 0, 0x12345678);
+
+  const dataBin = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]);
+  let receivedInitData = null;
+
+  const secondaryMod = createWasm2MoonModule({
+    initData: false,
+    dataBin,
+    splitIndex: {
+      ASYNC_MODE: false,
+      MEM_SHARED: true,
+      EXPORTS: { atomic_inc: ["fn_sig_0", 0] },
+      GLOBAL_EXPORTS: {},
+      createRuntime({ memory, host, dataBin: bin, initData = true }) {
+        receivedInitData = initData;
+        const memData = new Uint8Array(memory.buffer);
+        if (initData && bin) {
+          memData.set(bin, 0);
+        }
+        const i32 = new Int32Array(memData.buffer);
+        return {
+          mem: { data: memData },
+          host,
+          fn_sig_0: [
+            (_rt, delta) => Atomics.add(i32, 0, delta) | 0,
+          ],
+        };
+      },
+    },
+  });
+
+  const secondaryInst = await WebAssembly.instantiate(secondaryMod, {
+    env: { memory: sharedMem },
+  });
+  assert.equal(receivedInitData, false);
+  assert.equal(secondaryInst.exports.memory, sharedMem);
+  // Live memory was NOT overwritten by dataBin
+  assert.equal(Atomics.load(sharedI32, 0), 0x12345678);
+  assert.equal(secondaryInst.exports.atomic_inc(2), 0x12345678);
+  assert.equal(Atomics.load(sharedI32, 0), 0x1234567a);
+
+  // copyFromGuestMemory returns a non-shared ArrayBuffer copy safe for WebGL2/WebGPU uploads
+  const uploadBytes = copyFromGuestMemory(sharedMem, 0, 4);
+  assert.ok(uploadBytes instanceof Uint8Array);
+  assert.ok(uploadBytes.buffer instanceof ArrayBuffer);
+  assert.equal(uploadBytes.buffer instanceof SharedArrayBuffer, false);
+  assert.equal(new DataView(uploadBytes.buffer).getInt32(0, true), 0x1234567a);
+});
+
+test("createWasm2MoonKernelDescriptor and instantiateWasm2MoonKernel support structured-cloneable SMP worker bootstrap", async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "moon-linux-smp-"));
+  try {
+    await fs.writeFile(path.join(tmpDir, "data.bin"), new Uint8Array([9, 8, 7, 6]));
+    await fs.writeFile(
+      path.join(tmpDir, "index.mjs"),
+      `export const ASYNC_MODE = false;
+export const MEM_SHARED = true;
+export const IMPORTS = [["env", "cpu_id", "env_cpu_id"]];
+export const EXPORTS = { boot_ap: ["fn_sig_0", 0] };
+export const GLOBAL_EXPORTS = {};
+export function createRuntime({ memory, host, dataBin, initData = true }) {
+  const memData = memory ? new Uint8Array(memory.buffer) : new Uint8Array(65536);
+  if (initData && dataBin) memData.set(dataBin, 0);
+  return {
+    mem: { data: memData },
+    host,
+    fn_sig_0: [(rt) => rt.host.env_cpu_id(rt) + memData[0]],
+  };
+}
+`,
+    );
+
+    const baseUrl = pathToFileURL(tmpDir + path.sep).href;
+    const desc = createWasm2MoonKernelDescriptor(baseUrl, { initData: false });
+    // Descriptor must be plain structured-cloneable JSON data (safe for postMessage)
+    const cloned = structuredClone(desc);
+    assert.deepEqual(cloned, {
+      kind: "wasm2moon-split-esm",
+      baseUrl,
+      initData: false,
+    });
+
+    const sharedMem = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+    new Uint8Array(sharedMem.buffer)[0] = 40;
+
+    const inst = await instantiateWasm2MoonKernel(cloned, {
+      env: {
+        memory: sharedMem,
+        cpu_id: () => 2,
+      },
+    });
+    // Because initData=false, byte 0 stays 40 (not overwritten by data.bin's 9)
+    assert.equal(inst.exports.boot_ap(), 42);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });
