@@ -567,8 +567,10 @@ export async function buildUnkernelDesktop() {
           KW_LOCAL: "1",
           KW_KERNEL: kernelPath,
           KW_DISTROS: distrosTmp,
-          KW_GL: hasVirgl ? "1" : "0",
-          KW_VK: hasKwvkNaga ? "1" : "0",
+          // KW_GL / KW_VK take upstream .wasm directory paths ("0" disables);
+          // wasm2moon Split-ESM GPU URLs are injected directly by vite.pages.config.ts.
+          KW_GL: "0",
+          KW_VK: "0",
           KW_BASE: basePath,
           KW_OUT_DIR: outDir,
         },

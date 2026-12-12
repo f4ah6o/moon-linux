@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -166,4 +167,10 @@ test("SMP and GPU passthrough options enable COI, worker mode, and Split-ESM URL
   assert.match(smpGpuViteCfg, /export const vkShaderUrl = new URL/);
   assert.match(smpGpuViteCfg, /virgl\.wasm/);
   assert.match(smpGpuViteCfg, /kwvk-naga\.wasm/);
+});
+
+test("build-unkernel-desktop passes KW_GL=0 and KW_VK=0 so kernel.ts never looks up directory '1'", async () => {
+  const src = await readFile(new URL("../build-unkernel-desktop.mjs", import.meta.url), "utf8");
+  assert.match(src, /KW_GL:\s*"0"/);
+  assert.match(src, /KW_VK:\s*"0"/);
 });
