@@ -61,13 +61,21 @@ python3 scripts/aot/build_split_js.py --async --wasm-custom-sections path/to/unk
 ## Browser demo
 
 Browse the [GitHub Pages demo catalog](https://f4ah6o.github.io/moon-linux/).
+
+The [Side by Side (Wasm-less) demo](https://f4ah6o.github.io/moon-linux/sidebyside.html)
+adapts [michidk/sidebyside](https://github.com/michidk/sidebyside) (MIT / Apache-2.0) to run
+Firefox, Chromium, Epiphany, Firefox ESR, and NetSurf side by side in the browser **without
+executing any `.wasm` binaries**: both the Linux 7.x kernel (`unkernel.wasm`) and the Wayland
+compositor (`wland.wasm`) are AOT-transpiled via `f4ah6o/wasm2moon` into Pure MoonBit Split-ESM
+JavaScript, and nixpkgs NAR decompression uses pure-JavaScript `fzstd`. See
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full third-party license and source notices.
 The [two-VM streaming simulator](https://f4ah6o.github.io/moon-linux/stream-sim.html)
 boots separate sender and receiver guests. On supported browsers it encodes
 the studio canvas, a selected local video, or an opt-in camera feed with
 MediaRecorder and plays received chunks via Media Source Extensions. The link
 is simulated locally; the live SQL statistics are not a network speed test.
 All `moon-linux` browser Linux 7.x demos (including the [Linux console](https://f4ah6o.github.io/moon-linux/console.html),
-`osquery`, `dedupe`, `drop-shell`, `explorer`, `stream-sim`, and the self-hosted upstream OSS
+`osquery`, `dedupe`, `drop-shell`, `explorer`, `stream-sim`, `sidebyside`, and the self-hosted upstream OSS
 [unkernel.dev desktop UI](https://f4ah6o.github.io/moon-linux/unkernel/?net=0) built from `pithings/unkernel/web` under MIT license)
 run on the **`wasm2moon`-transpiled Async Split-ESM JS kernel** (`docs/vendor/wasm2moon-kernel/`,
 built from Pure MoonBit without shipping `unkernel.wasm` or any `.wasm` kernel assets to GitHub Pages

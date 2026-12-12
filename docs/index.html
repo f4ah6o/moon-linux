@@ -150,7 +150,7 @@
         <div>
           <h1>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。上流 OSS（MIT）の <code>unkernel.dev</code> デスクトップ UI も <code>wasm2moon</code> バックエンドで動作します。
+            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。上流 OSS（MIT）の <code>unkernel.dev</code> デスクトップ UI や <code>michidk/sidebyside</code> も <code>wasm2moon</code> バックエンドで完全 Wasm-less 動作します。
           </p>
         </div>
         <div class="badges">
@@ -173,15 +173,28 @@
 
   <main>
     <div class="filters" id="filters">
-      <button class="chip active" data-filter="all">すべて (8)</button>
+      <button class="chip active" data-filter="all">すべて (9)</button>
       <button class="chip" data-filter="sql">SQL × Linux (6)</button>
       <button class="chip" data-filter="bench">ベンチマーク (1)</button>
-      <button class="chip" data-filter="tool">実用ツール (4)</button>
-      <button class="chip" data-filter="core">コアコンソール / AOT (1)</button>
+      <button class="chip" data-filter="tool">実用ツール (5)</button>
+      <button class="chip" data-filter="core">コアコンソール / AOT (2)</button>
       <button class="chip" data-filter="desktop">デスクトップ (1)</button>
     </div>
 
     <section class="catalog-grid" id="catalog-grid">
+      <article class="card" data-cats="tool core">
+        <div class="card-top">
+          <span class="card-icon">🪟</span>
+          <div class="card-tags"><span class="tag linux">Zero .wasm</span><span class="tag wasm">wasm2moon Linux + wland</span><span class="tag sql">Nixpkgs</span></div>
+        </div>
+        <h2>Side by Side — 複数実ブラウザ横並び比較（Wasm-less）</h2>
+        <p><a href="https://michidk.github.io/sidebyside/" target="_blank" rel="noopener" style="color:var(--blue);">michidk/sidebyside</a> と同じく Firefox / Chromium / Epiphany / NetSurf をブラウザ内 Linux VM で横並び起動。Linux 7.x（<code>unkernel.wasm</code>）・Wayland コンポジタ（<code>wland.wasm</code>）をともに <code>wasm2moon</code> Split-ESM 化し、Zstd 解凍も Pure JS（<code>fzstd</code>）で実行する完全 Wasm-less 構成です。</p>
+        <div class="card-snippet">wasm2moon Linux 7.x + wasm2moon wland + fzstd JS → Firefox / Chromium / Epiphany</div>
+        <div class="card-footer">
+          <span class="card-meta">3+ Browsers · <a href="./THIRD_PARTY_NOTICES.md" style="color:var(--muted);">Notices</a></span>
+          <a class="btn primary" href="./sidebyside.html">Side by Side を開く →</a>
+        </div>
+      </article>
       <article class="card" data-cats="sql tool">
         <div class="card-top">
           <span class="card-icon">📡</span>

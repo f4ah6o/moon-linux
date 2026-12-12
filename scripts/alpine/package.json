@@ -2,5 +2,9 @@
   "name": "moon-linux-alpine-smoke",
   "private": true,
   "engines": { "node": ">=24" },
-  "dependencies": { "unkernel": "0.3.0-261208-e33fa0c" }
+  "dependencies": {
+    "fzstd": "0.1.1",
+    "unkernel": "0.3.0-261208-e33fa0c",
+    "wland": "0.1.0-261125-0023837"
+  }
 }

@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Side by Side (Wasm-less via wasm2moon) — moon-linux</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    body { display: flex; flex-direction: column; min-height: 100vh; }
+    .sbs-header {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      background: #0b111d;
+    }
+    .sbs-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-bottom: 0.65rem;
+    }
+    .sbs-title-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+    .sbs-title-row h1 { margin: 0; font-size: 1.15rem; }
+    .sbs-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      align-items: center;
+    }
+    .url-form {
+      display: flex;
+      flex: 1 1 320px;
+      gap: 0.4rem;
+      align-items: center;
+    }
+    .url-input {
+      flex: 1;
+      min-width: 180px;
+      background: #050910;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.75rem;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+    }
+    .url-input:focus { outline: none; border-color: var(--blue); }
+    .btn.active {
+      background: #0e283b;
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+    .sbs-workspace {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .panes {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 0.6rem;
+      padding: 0.6rem;
+      min-height: 68vh;
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      min-height: 520px;
+    }
+    .pane.maximized {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      border-radius: 0;
+      min-height: 100vh;
+    }
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.42rem 0.65rem;
+      background: #0c1322;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+    .pane-id { display: flex; align-items: center; gap: 0.45rem; font-weight: 600; }
+    .pane-engine {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      padding: 0.1rem 0.42rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pane-stats {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-left: auto;
+      margin-right: 0.35rem;
+    }
+    .pane-actions { display: flex; gap: 0.3rem; }
+    .pane-actions button {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.18rem 0.48rem;
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+    .pane-actions button:hover { color: var(--text); border-color: var(--blue); }
+    .pane-body { position: relative; flex: 1; background: #0b111d; }
+    .pane-body iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+    .empty-state {
+      margin: auto;
+      max-width: 680px;
+      padding: 2rem 1.4rem;
+      text-align: center;
+      color: var(--muted);
+    }
+    .empty-state h2 { color: var(--text); margin: 0 0 0.6rem; font-size: 1.2rem; }
+    .empty-state p { margin: 0 0 0.85rem; font-size: 0.88rem; line-height: 1.6; }
+    .stack-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.45rem;
+      margin: 0.85rem 0 1.2rem;
+    }
+    .console-drawer {
+      border-top: 1px solid var(--border);
+      background: #060a12;
+      max-height: 220px;
+      display: flex;
+      flex-direction: column;
+    }
+    .console-drawer[hidden] { display: none; }
+    .console-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.35rem 0.75rem;
+      border-bottom: 1px solid #1b283d;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .console-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.45rem 0.75rem;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      line-height: 1.45;
+    }
+    .console-row { margin-bottom: 0.2rem; word-break: break-word; }
+    .console-row.warn { color: var(--warn); }
+    .console-row.error { color: var(--red); }
+    .console-row .btag {
+      display: inline-block;
+      min-width: 74px;
+      color: var(--blue);
+      margin-right: 0.45rem;
+    }
+    dialog.sbs-modal {
+      background: #0d1524;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.15rem 1.25rem;
+      width: min(640px, calc(100vw - 2rem));
+      max-height: 85vh;
+      overflow-y: auto;
+    }
+    dialog.sbs-modal::backdrop { background: rgba(3, 6, 12, 0.72); }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.85rem;
+    }
+    .modal-head h2 { margin: 0; font-size: 1.02rem; }
+    .field-group { margin-bottom: 0.9rem; }
+    .field-group label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 0.3rem;
+      color: var(--text);
+    }
+    .field-group .hint { font-size: 0.74rem; color: var(--muted); margin-top: 0.25rem; }
+    .field-group select, .field-group input[type="text"], .field-group textarea {
+      width: 100%;
+      box-sizing: border-box;
+      background: #050910;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.42rem 0.6rem;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+    }
+    .browser-checks {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 0.45rem;
+    }
+    .browser-check {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: #08101e;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.6rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .sbs-footer {
+      padding: 0.55rem 1rem;
+      border-top: 1px solid var(--border);
+      background: #090e18;
+      font-size: 0.74rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .sbs-footer a { color: var(--blue); }
+  </style>
+</head>
+<body>
+  <header class="sbs-header">
+    <div class="sbs-top">
+      <div class="sbs-title-row">
+        <a class="btn ghost" href="./index.html" style="padding:.28rem .6rem;font-size:.75rem;">← カタログ</a>
+        <h1>Side by Side (Wasm-less)</h1>
+        <span class="badge ok">Zero .wasm</span>
+        <span class="badge purple">wasm2moon Linux 7.x + wland</span>
+        <span class="badge blue">Pure-JS fzstd</span>
+      </div>
+      <div class="badges">
+        <span class="badge" id="b-jspi">JSPI: ...</span>
+        <span class="badge" id="b-coi">COI: ...</span>
+        <button class="btn ghost" id="btn-coi" style="padding:.24rem .58rem;font-size:.72rem;">COI 有効化</button>
+      </div>
+    </div>
+
+    <div class="sbs-toolbar">
+      <form class="url-form" id="url-form">
+        <input
+          class="url-input"
+          id="url-input"
+          type="text"
+          placeholder="https://example.com/"
+          aria-label="Comparison URL"
+        />
+        <button class="btn primary" type="submit" id="btn-open">Open</button>
+      </form>
+      <button class="btn ghost" type="button" id="btn-browsers">Browsers (3)</button>
+      <button class="btn ghost" type="button" id="btn-mobile">Mobile</button>
+      <button class="btn ghost" type="button" id="btn-console">Console (0)</button>
+      <button class="btn ghost" type="button" id="btn-settings">Settings</button>
+      <button class="btn ghost" type="button" id="btn-reset">Reset</button>
+    </div>
+  </header>
+
+  <main class="sbs-workspace">
+    <div class="panes" id="panes">
+      <div class="empty-state" id="empty-state">
+        <h2>1つの URL を複数ブラウザエンジンで同時比較（完全 Wasm-less）</h2>
+        <p>
+          <a href="https://michidk.github.io/sidebyside/" target="_blank" rel="noopener">michidk/sidebyside</a>
+          と同じ構成（Firefox / Chromium / Epiphany / Firefox ESR / NetSurf の本物の Linux デスクトップブラウザ）を、
+          <code>f4ah6o/wasm2moon</code> によって <strong>.wasm を一切実行せず</strong> ブラウザ内で動かします。
+        </p>
+        <div class="stack-pills">
+          <span class="badge ok">Linux 7.x: wasm2moon Async Split-ESM (No JSPI)</span>
+          <span class="badge purple">Wayland Compositor (wland): wasm2moon Sync Split-ESM</span>
+          <span class="badge blue">NAR Zstd: fzstd Pure JS</span>
+        </div>
+        <p style="font-size:.8rem;">
+          初回起動時は <code>cache.nixos.org</code> から nixpkgs パッケージを遅延ダウンロードして Cache Storage に保存します（3 ブラウザ合計 約 800 MiB、メモリ推奨 8 GiB 以上）。軽量テストには Browsers から <strong>NetSurf</strong> のみ選択もおすすめです。
+        </p>
+        <button class="btn primary" type="button" id="btn-quick-start">https://example.com/ で起動する</button>
+      </div>
+    </div>
+
+    <section class="console-drawer" id="console-drawer" hidden>
+      <div class="console-head">
+        <span>Guest Web Console (Firefox / Chromium)</span>
+        <button class="btn ghost" type="button" id="btn-console-clear" style="padding:.15rem .5rem;font-size:.7rem;">Clear</button>
+      </div>
+      <div class="console-list" id="console-list"></div>
+    </section>
+  </main>
+
+  <footer class="sbs-footer">
+    <span>
+      Adapted from <a href="https://github.com/michidk/sidebyside" target="_blank" rel="noopener">michidk/sidebyside</a> (MIT / Apache-2.0) ·
+      <a href="https://github.com/pithings/wland" target="_blank" rel="noopener">wland</a> (MPL-2.0 / MIT) ·
+      <a href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">unkernel</a> (GPL-2.0 / MIT) ·
+      <a href="https://github.com/101arrowz/fzstd" target="_blank" rel="noopener">fzstd</a> (MIT)
+    </span>
+    <span>
+      <a href="./THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">THIRD_PARTY_NOTICES.md</a>
+    </span>
+  </footer>
+
+  <!-- Browser selection modal -->
+  <dialog class="sbs-modal" id="dlg-browsers">
+    <div class="modal-head">
+      <h2>Browsers</h2>
+      <button class="btn ghost" type="button" data-close="dlg-browsers" style="padding:.2rem .55rem;font-size:.75rem;">閉じる</button>
+    </div>
+    <div class="field-group">
+      <div class="browser-checks" id="browser-checks"></div>
+      <div class="hint">デフォルトは Firefox (Gecko)・Chromium (Blink)・Epiphany (WebKit)。軽量に試したい場合は NetSurf のみ選択できます。</div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:.5rem;">
+      <button class="btn primary" type="button" id="btn-apply-browsers">適用して再起動</button>
+    </div>
+  </dialog>
+
+  <!-- Settings modal -->
+  <dialog class="sbs-modal" id="dlg-settings">
+    <div class="modal-head">
+      <h2>Settings</h2>
+      <button class="btn ghost" type="button" data-close="dlg-settings" style="padding:.2rem .55rem;font-size:.75rem;">閉じる</button>
+    </div>
+    <div class="field-group">
+      <label for="sel-mem">Memory per VM</label>
+      <select id="sel-mem">
+        <option value="2048">2048 MiB (推奨: Firefox / Chromium / Epiphany)</option>
+        <option value="1024">1024 MiB (省メモリ / NetSurf 向け)</option>
+      </select>
+    </div>
+    <div class="field-group">
+      <label for="inp-wisp">Wisp Internet Relay URL (1行1URL、空欄でデフォルト)</label>
+      <textarea id="inp-wisp" rows="2" placeholder="wss://wisp.mercurywork.shop/"></textarea>
+      <div class="hint">
+        ローカル高速リレーを使う場合: <code>npx -p @mercuryworkshop/wisp-js wisp-js-server</code> を起動し、
+        <button class="btn ghost" type="button" id="btn-local-relay" style="padding:.12rem .45rem;font-size:.7rem;">ws://127.0.0.1:5001/ を設定</button>
+      </div>
+    </div>
+    <div class="field-group">
+      <label style="display:flex;align-items:center;gap:.45rem;cursor:pointer;">
+        <input type="checkbox" id="chk-hidpi" /> Match screen pixel density (HiDPI)
+      </label>
+    </div>
+    <div class="field-group">
+      <label for="sel-flag-browser">Browser flags</label>
+      <select id="sel-flag-browser" style="margin-bottom:.4rem;"></select>
+      <textarea id="inp-flags" rows="5"></textarea>
+      <div class="hint" id="flags-hint"></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:.5rem;">
+      <button class="btn primary" type="button" id="btn-apply-settings">設定を適用</button>
+    </div>
+  </dialog>
+
+  <script type="module">
+    import { initCapabilityBadges, bindCoiButton } from "./demos-common.mjs";
+    import { BROWSERS, DEFAULT_BROWSER_IDS, DEFAULT_RELAYS, flagError, flagExample, flagLines } from "./sidebyside/browsers.mjs";
+
+    initCapabilityBadges();
+    bindCoiButton();
+
+    const params = new URLSearchParams(location.search);
+    const state = {
+      url: params.get("url") || "https://example.com/",
+      browsers: (() => {
+        const raw = params.get("browsers");
+        if (!raw) return [...DEFAULT_BROWSER_IDS];
+        const valid = raw.split(",").map((s) => s.trim()).filter((id) => BROWSERS.some((b) => b.id === id));
+        return valid.length ? valid : [...DEFAULT_BROWSER_IDS];
+      })(),
+      mobile: params.get("mobile") === "1",
+      hidpi: params.get("hidpi") === "1",
+      mem: Number(params.get("mem")) === 1024 ? 1024 : 2048,
+      relays: params.getAll("wisp").length ? params.getAll("wisp") : [],
+      flags: Object.fromEntries(BROWSERS.map((b) => [b.id, b.flags.defaults.join("\n")])),
+      started: params.has("url"),
+      consoleLogs: [],
+    };
+
+    const urlInput = document.getElementById("url-input");
+    const panesEl = document.getElementById("panes");
+    const btnBrowsers = document.getElementById("btn-browsers");
+    const btnMobile = document.getElementById("btn-mobile");
+    const btnConsole = document.getElementById("btn-console");
+    const consoleDrawer = document.getElementById("console-drawer");
+    const consoleList = document.getElementById("console-list");
+    const dlgBrowsers = document.getElementById("dlg-browsers");
+    const dlgSettings = document.getElementById("dlg-settings");
+    const browserChecksEl = document.getElementById("browser-checks");
+    const selMem = document.getElementById("sel-mem");
+    const inpWisp = document.getElementById("inp-wisp");
+    const chkHidpi = document.getElementById("chk-hidpi");
+    const selFlagBrowser = document.getElementById("sel-flag-browser");
+    const inpFlags = document.getElementById("inp-flags");
+    const flagsHint = document.getElementById("flags-hint");
+
+    const frames = new Map();
+    const statsEls = new Map();
+
+    function normalizeUrl(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "https://example.com/";
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return s;
+      return `https://${s}`;
+    }
+
+    function syncQueryString() {
+      const q = new URLSearchParams();
+      if (state.started) q.set("url", state.url);
+      if (state.browsers.join(",") !== DEFAULT_BROWSER_IDS.join(",")) q.set("browsers", state.browsers.join(","));
+      if (state.mobile) q.set("mobile", "1");
+      if (state.hidpi) q.set("hidpi", "1");
+      if (state.mem !== 2048) q.set("mem", String(state.mem));
+      for (const r of state.relays) q.append("wisp", r);
+      const next = q.toString() ? `?${q.toString()}` : location.pathname;
+      history.replaceState(null, "", next);
+    }
+
+    function updateToolbar() {
+      urlInput.value = state.url;
+      btnBrowsers.textContent = `Browsers (${state.browsers.length})`;
+      btnMobile.classList.toggle("active", state.mobile);
+      btnConsole.textContent = `Console (${state.consoleLogs.length})`;
+    }
+
+    function buildFrameUrl(browserId) {
+      const q = new URLSearchParams();
+      q.set("browser", browserId);
+      q.set("url", state.url);
+      q.set("mem", String(state.mem));
+      if (state.mobile) q.set("mobile", "1");
+      if (state.hidpi) q.set("hidpi", "1");
+      for (const r of state.relays) q.append("wisp", r);
+      const b = BROWSERS.find((x) => x.id === browserId);
+      const customFlags = state.flags[browserId];
+      if (b && customFlags !== b.flags.defaults.join("\n")) {
+        q.set("flags", customFlags);
+      }
+      return `./sidebyside-vm.html?${q.toString()}`;
+    }
+
+    function bootPanes() {
+      state.started = true;
+      syncQueryString();
+      updateToolbar();
+      frames.clear();
+      statsEls.clear();
+      panesEl.innerHTML = "";
+
+      for (const id of state.browsers) {
+        const b = BROWSERS.find((x) => x.id === id);
+        if (!b) continue;
+        const pane = document.createElement("section");
+        pane.className = "pane";
+        pane.dataset.browser = id;
+
+        const head = document.createElement("div");
+        head.className = "pane-head";
+
+        const title = document.createElement("div");
+        title.className = "pane-id";
+        title.innerHTML = `<span>${b.label}</span><span class="pane-engine">${b.engine}</span>`;
+
+        const stats = document.createElement("span");
+        stats.className = "pane-stats";
+        stats.textContent = "Booting wasm2moon VM...";
+        statsEls.set(id, stats);
+
+        const actions = document.createElement("div");
+        actions.className = "pane-actions";
+        const btnReload = document.createElement("button");
+        btnReload.type = "button";
+        btnReload.textContent = "Reload";
+        btnReload.addEventListener("click", () => {
+          const iframe = frames.get(id);
+          if (iframe) iframe.src = buildFrameUrl(id);
+        });
+        const btnFs = document.createElement("button");
+        btnFs.type = "button";
+        btnFs.textContent = "Full";
+        btnFs.addEventListener("click", () => {
+          const max = pane.classList.toggle("maximized");
+          btnFs.textContent = max ? "Exit" : "Full";
+        });
+        actions.append(btnReload, btnFs);
+
+        head.append(title, stats, actions);
+
+        const body = document.createElement("div");
+        body.className = "pane-body";
+        const iframe = document.createElement("iframe");
+        iframe.title = `${b.label} (${b.engine})`;
+        iframe.src = buildFrameUrl(id);
+        body.append(iframe);
+        frames.set(id, iframe);
+
+        pane.append(head, body);
+        panesEl.append(pane);
+      }
+    }
+
+    function postToAll(msg) {
+      for (const iframe of frames.values()) {
+        iframe.contentWindow?.postMessage(msg, location.origin);
+      }
+    }
+
+    document.getElementById("url-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const nextUrl = normalizeUrl(urlInput.value);
+      const sameUrl = nextUrl === state.url;
+      state.url = nextUrl;
+      syncQueryString();
+      updateToolbar();
+      if (!state.started || frames.size === 0 || sameUrl) {
+        bootPanes();
+      } else {
+        postToAll({ type: "navigate", url: state.url });
+      }
+    });
+
+    document.getElementById("btn-quick-start")?.addEventListener("click", () => {
+      state.url = normalizeUrl(urlInput.value);
+      bootPanes();
+    });
+
+    btnMobile.addEventListener("click", () => {
+      state.mobile = !state.mobile;
+      syncQueryString();
+      updateToolbar();
+      postToAll({ type: "mobile", on: state.mobile });
+    });
+
+    btnConsole.addEventListener("click", () => {
+      consoleDrawer.hidden = !consoleDrawer.hidden;
+      btnConsole.classList.toggle("active", !consoleDrawer.hidden);
+    });
+
+    document.getElementById("btn-console-clear").addEventListener("click", () => {
+      state.consoleLogs = [];
+      consoleList.innerHTML = "";
+      updateToolbar();
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      if (state.started) bootPanes();
+    });
+
+    // Browser picker modal
+    function renderBrowserChecks() {
+      browserChecksEl.innerHTML = "";
+      for (const b of BROWSERS) {
+        const lbl = document.createElement("label");
+        lbl.className = "browser-check";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = b.id;
+        cb.checked = state.browsers.includes(b.id);
+        lbl.append(cb, document.createTextNode(`${b.label} (${b.engine})`));
+        browserChecksEl.append(lbl);
+      }
+    }
+
+    btnBrowsers.addEventListener("click", () => {
+      renderBrowserChecks();
+      dlgBrowsers.showModal();
+    });
+
+    document.getElementById("btn-apply-browsers").addEventListener("click", () => {
+      const picked = [...browserChecksEl.querySelectorAll("input:checked")].map((i) => i.value);
+      if (!picked.length) {
+        alert("少なくとも 1 つのブラウザを選択してください。");
+        return;
+      }
+      state.browsers = picked;
+      dlgBrowsers.close();
+      syncQueryString();
+      updateToolbar();
+      if (state.started) bootPanes();
+    });
+
+    // Settings modal
+    for (const b of BROWSERS) {
+      const opt = document.createElement("option");
+      opt.value = b.id;
+      opt.textContent = `${b.label} (${b.flags.kind})`;
+      selFlagBrowser.append(opt);
+    }
+
+    function loadFlagsEditor(id) {
+      const b = BROWSERS.find((x) => x.id === id);
+      if (!b) return;
+      inpFlags.value = state.flags[id] ?? "";
+      flagsHint.textContent = `Format: ${flagExample(b.flags.kind)} (1行1項目、# でコメント)`;
+    }
+
+    selFlagBrowser.addEventListener("change", () => loadFlagsEditor(selFlagBrowser.value));
+    inpFlags.addEventListener("input", () => {
+      state.flags[selFlagBrowser.value] = inpFlags.value;
+    });
+
+    document.getElementById("btn-settings").addEventListener("click", () => {
+      selMem.value = String(state.mem);
+      inpWisp.value = state.relays.join("\n");
+      chkHidpi.checked = state.hidpi;
+      loadFlagsEditor(selFlagBrowser.value);
+      dlgSettings.showModal();
+    });
+
+    document.getElementById("btn-local-relay").addEventListener("click", () => {
+      inpWisp.value = "ws://127.0.0.1:5001/";
+    });
+
+    document.getElementById("btn-apply-settings").addEventListener("click", () => {
+      for (const b of BROWSERS) {
+        const bad = flagLines(state.flags[b.id]).map((l) => flagError(b.flags.kind, l)).find(Boolean);
+        if (bad) {
+          alert(`${b.label} flags error: ${bad}`);
+          return;
+        }
+      }
+      state.mem = Number(selMem.value) === 1024 ? 1024 : 2048;
+      state.hidpi = chkHidpi.checked;
+      state.relays = inpWisp.value.split("\n").map((s) => s.trim()).filter(Boolean);
+      dlgSettings.close();
+      syncQueryString();
+      if (state.started) bootPanes();
+    });
+
+    document.querySelectorAll("[data-close]").forEach((btn) => {
+      btn.addEventListener("click", () => document.getElementById(btn.dataset.close)?.close());
+    });
+
+    addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.querySelectorAll(".pane.maximized").forEach((p) => {
+          p.classList.remove("maximized");
+          const fsBtn = p.querySelector(".pane-actions button:last-child");
+          if (fsBtn) fsBtn.textContent = "Full";
+        });
+      }
+    });
+
+    // Listen to VM frame messages (usage, console, ready)
+    addEventListener("message", ({ origin, data }) => {
+      if (origin !== location.origin || !data || typeof data !== "object") return;
+      if (data.type === "usage") {
+        const el = statsEls.get(data.browser);
+        if (el) {
+          const cpu = Math.round((data.cpu || 0) * 100);
+          const memMiB = Math.round((data.memUsed || 0) / 1048576);
+          const rxKb = Math.round((data.rx || 0) / 1024);
+          el.textContent = `CPU ${cpu}% · RAM ${memMiB} MiB · Net ${rxKb} KB/s`;
+        }
+      } else if (data.type === "console") {
+        state.consoleLogs.push(data);
+        const row = document.createElement("div");
+        row.className = `console-row ${data.level || "log"}`;
+        const tag = document.createElement("span");
+        tag.className = "btag";
+        tag.textContent = `[${data.browser}]`;
+        row.append(tag, document.createTextNode(data.text || ""));
+        consoleList.append(row);
+        consoleList.scrollTop = consoleList.scrollHeight;
+        updateToolbar();
+      } else if (data.type === "ready") {
+        const el = statsEls.get(data.browser);
+        if (el && el.textContent.startsWith("Booting")) el.textContent = "Running (wasm2moon)";
+      }
+    });
+
+    updateToolbar();
+    if (state.started) bootPanes();
+  </script>
+</body>
+</html>
