@@ -203,3 +203,12 @@ test("sidebyside iOS/mobile defaults to single lightweight browser and exposes C
   assert.match(vmMain, /booted\.exited\.then\(\(\{ kind, reason, error \}\)/);
   assert.match(aotHost, /instanceof SharedArrayBuffer/);
 });
+
+test("fetch-nar avoids iOS Web Worker crashes with in-thread fzstd fallback and safe cache cloning", async () => {
+  const fetchNarSrc = await readFile(new URL("../../docs/sidebyside/fetch-nar.mjs", import.meta.url), "utf8");
+  assert.match(fetchNarSrc, /new Response\(bytes\.slice\(\)\)/);
+  assert.match(fetchNarSrc, /decodeZstdInThread/);
+  assert.match(fetchNarSrc, /workerDisabled = isMobileDevice \|\| typeof Worker === "undefined"/);
+  assert.match(fetchNarSrc, /workerCrashed:\s*true/);
+  assert.match(fetchNarSrc, /e\?\.message \|\| e\?\.type \|\| "worker error"/);
+});
