@@ -4,6 +4,7 @@ pub(all) struct TranspileConfig {
   chunk_size : Int32
   external_data_threshold : Int32 // bytes; if total data > threshold, emit data.bin
   enable_dce : Bool
+  enable_opt : Bool
   override_funcs : Array[String]
   drop_overridden_bodies : Bool
 }
@@ -15,6 +16,7 @@ pub fn TranspileConfig::default(mod_name : String) -> TranspileConfig {
     chunk_size: 250,
     external_data_threshold: 65536,
     enable_dce: true,
+    enable_opt: true,
     override_funcs: [],
     drop_overridden_bodies: false,
   }
@@ -42,6 +44,15 @@ pub(all) struct TranspileStats {
   num_chunks : Int32
   num_canonical_sigs : Int32
   total_data_bytes : Int32
+  opt_mem_addr_elided : Int32
+  opt_mem_bce_elided : Int32
+  opt_mem_dom_bce_elided : Int32
+  opt_div_trap_elided : Int32
+  opt_atomic_align_elided : Int32
+  opt_b2i_elided : Int32
+  opt_stack_flushes_elided : Int32
+  direct_intra_chunk_calls : Int32
+  indirect_cross_chunk_calls : Int32
 }
 
 ///|
@@ -220,13 +231,14 @@ fn emit_rt_memory() -> String {
     #|pub(all) struct Memory {
     #|  mut data : FixedArray[Byte]
     #|  mut pages : Int
+    #|  mut byte_len : Int
     #|  max_pages : Int
     #|}
     #|
     #|///|
     #|pub fn Memory::new(min_pages : Int, max_pages : Int) -> Memory {
     #|  let size = min_pages * 65536
-    #|  { data: FixedArray::make(size, b'\x00'), pages: min_pages, max_pages }
+    #|  { data: FixedArray::make(size, b'\x00'), pages: min_pages, byte_len: size, max_pages }
     #|}
     #|
     #|///|
@@ -255,13 +267,15 @@ fn emit_rt_memory() -> String {
     #|  if delta == 0 {
     #|    return old_pages
     #|  }
-    #|  let new_data = FixedArray::make(new_pages * 65536, b'\x00')
-    #|  let old_len = self.data.length()
-    #|  for i = 0; i < old_len; i = i + 1 {
-    #|    new_data[i] = self.data[i]
+    #|  let new_len = new_pages * 65536
+    #|  let new_data = FixedArray::make(new_len, b'\x00')
+    #|  let old_len = self.byte_len
+    #|  if old_len > 0 {
+    #|    self.data.blit_to(new_data, len=old_len)
     #|  }
     #|  self.data = new_data
     #|  self.pages = new_pages
+    #|  self.byte_len = new_len
     #|  old_pages
     #|}
     #|
@@ -269,7 +283,7 @@ fn emit_rt_memory() -> String {
     #|pub fn Memory::write_bytes(self : Memory, offset : Int, src : Bytes) -> Unit {
     #|  let n = src.length()
     #|  let off_u = offset.reinterpret_as_uint().to_uint64()
-    #|  if off_u + n.to_uint64() > self.data.length().to_uint64() {
+    #|  if off_u + n.to_uint64() > self.byte_len.to_uint64() {
     #|    abort("wasm trap: out of bounds memory access")
     #|  }
     #|  for i = 0; i < n; i = i + 1 {
@@ -288,7 +302,7 @@ fn emit_rt_memory() -> String {
     #|  let d_u = dst_off.reinterpret_as_uint().to_uint64()
     #|  let s_u = src_off.reinterpret_as_uint().to_uint64()
     #|  let n_u = len.reinterpret_as_uint().to_uint64()
-    #|  if d_u + n_u > self.data.length().to_uint64() || s_u + n_u > src.length().to_uint64() {
+    #|  if d_u + n_u > self.byte_len.to_uint64() || s_u + n_u > src.length().to_uint64() {
     #|    abort("wasm trap: out of bounds memory access")
     #|  }
     #|  for i = 0; i < len; i = i + 1 {
@@ -301,51 +315,172 @@ fn emit_rt_memory() -> String {
     #|  let d_u = dst.reinterpret_as_uint().to_uint64()
     #|  let s_u = src.reinterpret_as_uint().to_uint64()
     #|  let n_u = len.reinterpret_as_uint().to_uint64()
-    #|  let m_u = self.data.length().to_uint64()
+    #|  let m_u = self.byte_len.to_uint64()
     #|  if d_u + n_u > m_u || s_u + n_u > m_u {
     #|    abort("wasm trap: out of bounds memory access")
     #|  }
     #|  if len == 0 {
     #|    return
     #|  }
-    #|  if d_u <= s_u {
-    #|    for i = 0; i < len; i = i + 1 {
-    #|      self.data[dst + i] = self.data[src + i]
-    #|    }
-    #|  } else {
-    #|    for i = len - 1; i >= 0; i = i - 1 {
-    #|      self.data[dst + i] = self.data[src + i]
-    #|    }
-    #|  }
+    #|  self.data.blit_to(self.data, len~, src_offset=src, dst_offset=dst)
     #|}
     #|
     #|///|
     #|pub fn Memory::fill(self : Memory, dst : Int, val : Int, len : Int) -> Unit {
     #|  let d_u = dst.reinterpret_as_uint().to_uint64()
     #|  let n_u = len.reinterpret_as_uint().to_uint64()
-    #|  if d_u + n_u > self.data.length().to_uint64() {
+    #|  if d_u + n_u > self.byte_len.to_uint64() {
     #|    abort("wasm trap: out of bounds memory access")
     #|  }
-    #|  let b = (val & 0xFF).to_byte()
-    #|  for i = 0; i < len; i = i + 1 {
-    #|    self.data[dst + i] = b
+    #|  if len == 0 {
+    #|    return
     #|  }
+    #|  let b = (val & 0xFF).to_byte()
+    #|  self.data.fill(b, start=dst, end=dst + len)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i8_u_unchecked(self : Memory, addr : Int) -> Int {
+    #|  self.data.unsafe_get(addr).to_int()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i8_s_unchecked(self : Memory, addr : Int) -> Int {
+    #|  let v = self.data.unsafe_get(addr).to_int()
+    #|  if (v & 0x80) != 0 { v | -256 } else { v }
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i16_u_unchecked(self : Memory, addr : Int) -> Int {
+    #|  let d = self.data
+    #|  d.unsafe_get(addr).to_int() | (d.unsafe_get(addr + 1).to_int() << 8)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i16_s_unchecked(self : Memory, addr : Int) -> Int {
+    #|  let v = self.load_i16_u_unchecked(addr)
+    #|  if (v & 0x8000) != 0 { v | -65536 } else { v }
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i32_unchecked(self : Memory, addr : Int) -> Int {
+    #|  let d = self.data
+    #|  d.unsafe_get(addr).to_int() |
+    #|  (d.unsafe_get(addr + 1).to_int() << 8) |
+    #|  (d.unsafe_get(addr + 2).to_int() << 16) |
+    #|  (d.unsafe_get(addr + 3).to_int() << 24)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  let d = self.data
+    #|  let lo = (
+    #|    d.unsafe_get(addr).to_int() |
+    #|    (d.unsafe_get(addr + 1).to_int() << 8) |
+    #|    (d.unsafe_get(addr + 2).to_int() << 16) |
+    #|    (d.unsafe_get(addr + 3).to_int() << 24)
+    #|  ).reinterpret_as_uint().to_uint64().reinterpret_as_int64()
+    #|  let hi = (
+    #|    d.unsafe_get(addr + 4).to_int() |
+    #|    (d.unsafe_get(addr + 5).to_int() << 8) |
+    #|    (d.unsafe_get(addr + 6).to_int() << 16) |
+    #|    (d.unsafe_get(addr + 7).to_int() << 24)
+    #|  ).to_int64()
+    #|  lo | (hi << 32)
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_8_u_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i8_u_unchecked(addr).to_int64()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_8_s_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i8_s_unchecked(addr).to_int64()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_16_u_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i16_u_unchecked(addr).to_int64()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_16_s_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i16_s_unchecked(addr).to_int64()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_32_u_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i32_unchecked(addr).reinterpret_as_uint().to_uint64().reinterpret_as_int64()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_i64_32_s_unchecked(self : Memory, addr : Int) -> Int64 {
+    #|  self.load_i32_unchecked(addr).to_int64()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_f32_unchecked(self : Memory, addr : Int) -> Float {
+    #|  Float::reinterpret_from_int(self.load_i32_unchecked(addr))
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::load_f64_unchecked(self : Memory, addr : Int) -> Double {
+    #|  self.load_i64_unchecked(addr).reinterpret_as_double()
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::store_8_unchecked(self : Memory, addr : Int, val : Int) -> Unit {
+    #|  self.data.unsafe_set(addr, (val & 0xFF).to_byte())
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::store_16_unchecked(self : Memory, addr : Int, val : Int) -> Unit {
+    #|  self.data.unsafe_write_uint16_le(addr, (val & 0xFFFF).to_uint16())
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::store_i32_unchecked(self : Memory, addr : Int, val : Int) -> Unit {
+    #|  self.data.unsafe_write_uint32_le(addr, val.reinterpret_as_uint())
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::store_i64_unchecked(self : Memory, addr : Int, val : Int64) -> Unit {
+    #|  self.data.unsafe_write_uint64_le(addr, val.reinterpret_as_uint64())
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::store_f32_unchecked(self : Memory, addr : Int, val : Float) -> Unit {
+    #|  self.store_i32_unchecked(addr, val.reinterpret_as_int())
+    #|}
+    #|
+    #|///|
+    #|pub fn Memory::store_f64_unchecked(self : Memory, addr : Int, val : Double) -> Unit {
+    #|  self.store_i64_unchecked(addr, val.reinterpret_as_int64())
     #|}
     #|
     #|///|
     #|pub fn Memory::load_i8_u(self : Memory, addr : Int) -> Int {
-    #|  self.data[addr].to_int()
+    #|  let limit = self.byte_len - 1
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.load_i8_u_unchecked(addr)
     #|}
     #|
     #|///|
     #|pub fn Memory::load_i8_s(self : Memory, addr : Int) -> Int {
-    #|  let v = self.data[addr].to_int()
+    #|  let v = self.load_i8_u(addr)
     #|  if (v & 0x80) != 0 { v | -256 } else { v }
     #|}
     #|
     #|///|
     #|pub fn Memory::load_i16_u(self : Memory, addr : Int) -> Int {
-    #|  self.data[addr].to_int() | (self.data[addr + 1].to_int() << 8)
+    #|  let limit = self.byte_len - 2
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.load_i16_u_unchecked(addr)
     #|}
     #|
     #|///|
@@ -356,17 +491,20 @@ fn emit_rt_memory() -> String {
     #|
     #|///|
     #|pub fn Memory::load_i32(self : Memory, addr : Int) -> Int {
-    #|  self.data[addr].to_int() |
-    #|  (self.data[addr + 1].to_int() << 8) |
-    #|  (self.data[addr + 2].to_int() << 16) |
-    #|  (self.data[addr + 3].to_int() << 24)
+    #|  let limit = self.byte_len - 4
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.load_i32_unchecked(addr)
     #|}
     #|
     #|///|
     #|pub fn Memory::load_i64(self : Memory, addr : Int) -> Int64 {
-    #|  let lo = self.load_i32(addr).reinterpret_as_uint().to_uint64().reinterpret_as_int64()
-    #|  let hi = self.load_i32(addr + 4).to_int64()
-    #|  lo | (hi << 32)
+    #|  let limit = self.byte_len - 8
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.load_i64_unchecked(addr)
     #|}
     #|
     #|///|
@@ -411,27 +549,38 @@ fn emit_rt_memory() -> String {
     #|
     #|///|
     #|pub fn Memory::store_8(self : Memory, addr : Int, val : Int) -> Unit {
-    #|  self.data[addr] = (val & 0xFF).to_byte()
+    #|  let limit = self.byte_len - 1
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.store_8_unchecked(addr, val)
     #|}
     #|
     #|///|
     #|pub fn Memory::store_16(self : Memory, addr : Int, val : Int) -> Unit {
-    #|  self.data[addr] = (val & 0xFF).to_byte()
-    #|  self.data[addr + 1] = ((val >> 8) & 0xFF).to_byte()
+    #|  let limit = self.byte_len - 2
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.store_16_unchecked(addr, val)
     #|}
     #|
     #|///|
     #|pub fn Memory::store_i32(self : Memory, addr : Int, val : Int) -> Unit {
-    #|  self.data[addr] = (val & 0xFF).to_byte()
-    #|  self.data[addr + 1] = ((val >> 8) & 0xFF).to_byte()
-    #|  self.data[addr + 2] = ((val >> 16) & 0xFF).to_byte()
-    #|  self.data[addr + 3] = ((val >> 24) & 0xFF).to_byte()
+    #|  let limit = self.byte_len - 4
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.store_i32_unchecked(addr, val)
     #|}
     #|
     #|///|
     #|pub fn Memory::store_i64(self : Memory, addr : Int, val : Int64) -> Unit {
-    #|  self.store_i32(addr, val.to_int())
-    #|  self.store_i32(addr + 4, (val >> 32).to_int())
+    #|  let limit = self.byte_len - 8
+    #|  if limit < 0 || addr.reinterpret_as_uint() > limit.reinterpret_as_uint() {
+    #|    abort("wasm trap: out of bounds memory access")
+    #|  }
+    #|  self.store_i64_unchecked(addr, val)
     #|}
     #|
     #|///|

@@ -168,8 +168,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("  table_maxs : FixedArray[Int]\n")
   sb.write_string("  data_segs : FixedArray[Bytes]\n")
   sb.write_string("  elem_segs : FixedArray[FixedArray[Int]]\n")
-  sb.write_string("  func_sig : FixedArray[Int]\n")
-  sb.write_string("  func_slot : FixedArray[Int]\n")
+  sb.write_string("  func_packed : FixedArray[Int]\n")
   for i = 0; i < plan.global_types.length(); i = i + 1 {
     sb.write_string("  mut g_\{i} : \{valtype_to_mbt(plan.global_types[i])}\n")
   }
@@ -208,8 +207,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("    table_maxs,\n")
   sb.write_string("    data_segs,\n")
   sb.write_string("    elem_segs,\n")
-  sb.write_string("    func_sig: FixedArray::make(\{num_funcs}, -1),\n")
-  sb.write_string("    func_slot: FixedArray::make(\{num_funcs}, 0),\n")
+  sb.write_string("    func_packed: FixedArray::make(\{num_funcs}, -1),\n")
   for i = 0; i < plan.global_types.length(); i = i + 1 {
     sb.write_string("    g_\{i}: \{valtype_zero(plan.global_types[i])},\n")
   }
@@ -255,7 +253,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|  let next_len = next_u.to_int()
       #|  if delta == 0 { return old_len }
       #|  let next = FixedArray::make(next_len, init_v)
-      #|  for i = 0; i < old_len; i = i + 1 { next[i] = old[i] }
+      #|  if old_len > 0 { old.blit_to(next, len=old_len) }
       #|  self.tables[tidx] = next
       #|  old_len
       #|}
@@ -268,7 +266,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|  if d_u + n_u > tbl.length().to_uint64() {
       #|    abort("wasm trap: out of bounds table access")
       #|  }
-      #|  for i = 0; i < n; i = i + 1 { tbl[dst + i] = val }
+      #|  if n > 0 { tbl.fill(val, start=dst, end=dst + n) }
       #|}
       #|
       #|///|
@@ -281,11 +279,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|  if d_u + n_u > dt.length().to_uint64() || s_u + n_u > st.length().to_uint64() {
       #|    abort("wasm trap: out of bounds table access")
       #|  }
-      #|  if d_u <= s_u {
-      #|    for i = 0; i < n; i = i + 1 { dt[dst + i] = st[src + i] }
-      #|  } else {
-      #|    for i = n - 1; i >= 0; i = i - 1 { dt[dst + i] = st[src + i] }
-      #|  }
+      #|  if n > 0 { st.blit_to(dt, len=n, src_offset=src, dst_offset=dst) }
       #|}
       #|
       #|///|
@@ -298,7 +292,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|  if d_u + n_u > tbl.length().to_uint64() || s_u + n_u > seg.length().to_uint64() {
       #|    abort("wasm trap: out of bounds table access")
       #|  }
-      #|  for i = 0; i < n; i = i + 1 { tbl[dst + i] = seg[src + i] }
+      #|  if n > 0 { seg.blit_to(tbl, len=n, src_offset=src, dst_offset=dst) }
       #|}
       #|
       #|///|
@@ -348,9 +342,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
       #|  for i = 0; i < src.length(); i = i + 1 {
       #|    let row = src[i]
       #|    let copy = FixedArray::make(row.length(), 0)
-      #|    for j = 0; j < row.length(); j = j + 1 {
-      #|      copy[j] = row[j]
-      #|    }
+      #|    if row.length() > 0 { row.blit_to(copy, len=row.length()) }
       #|    out[i] = copy
       #|  }
       #|  out
@@ -393,6 +385,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("    self.mem.data[i] = snap.mem_data[i]\n")
   sb.write_string("  }\n")
   sb.write_string("  self.mem.pages = snap.mem_pages\n")
+  sb.write_string("  self.mem.byte_len = n\n")
   sb.write_string(
     "  let nt = if self.tables.length() < snap.tables.length() { self.tables.length() } else { snap.tables.length() }\n",
   )
@@ -400,7 +393,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("    let row = snap.tables[i]\n")
   sb.write_string("    let copy = FixedArray::make(row.length(), 0)\n")
   sb.write_string(
-    "    for j = 0; j < row.length(); j = j + 1 { copy[j] = row[j] }\n",
+    "    if row.length() > 0 { row.blit_to(copy, len=row.length()) }\n",
   )
   sb.write_string("    self.tables[i] = copy\n")
   sb.write_string("  }\n")
@@ -417,7 +410,7 @@ fn emit_rt_runtime(m : WasmModule, plan : ModulePlan) -> String {
   sb.write_string("    let row = snap.elem_segs[i]\n")
   sb.write_string("    let copy = FixedArray::make(row.length(), 0)\n")
   sb.write_string(
-    "    for j = 0; j < row.length(); j = j + 1 { copy[j] = row[j] }\n",
+    "    if row.length() > 0 { row.blit_to(copy, len=row.length()) }\n",
   )
   sb.write_string("    self.elem_segs[i] = copy\n")
   sb.write_string("  }\n")
@@ -738,8 +731,8 @@ fn emit_boot_files(
       if fp.chunk_id == -2 {
         continue
       }
-      reg.write_string("  rt.func_sig[\{fp.wasm_idx}] = \{fp.sig_id}\n")
-      reg.write_string("  rt.func_slot[\{fp.wasm_idx}] = \{fp.slot_in_sig}\n")
+      let packed = (fp.sig_id << 20) | fp.slot_in_sig
+      reg.write_string("  rt.func_packed[\{fp.wasm_idx}] = \{packed}\n")
       match fp.import_field {
         Some(field) =>
           reg.write_string(
@@ -1014,6 +1007,416 @@ fn emit_boot_files(
 }
 
 ///|
+fn json_escape_str(s : String) -> String {
+  let sb = StringBuilder(capacity=s.length() + 2)
+  sb.write_char('"')
+  for ch in s {
+    if ch == '"' {
+      sb.write_string("\\\"")
+    } else if ch == '\\' {
+      sb.write_string("\\\\")
+    } else if ch == '\n' {
+      sb.write_string("\\n")
+    } else if ch == '\r' {
+      sb.write_string("\\r")
+    } else if ch == '\t' {
+      sb.write_string("\\t")
+    } else {
+      sb.write_char(ch)
+    }
+  }
+  sb.write_char('"')
+  sb.to_string()
+}
+
+///|
+fn func_ref_symbol(plan : ModulePlan, fidx : Int32) -> String? {
+  if fidx < 0 || fidx >= plan.funcs.length() {
+    return None
+  }
+  let fp = plan.funcs[fidx]
+  if fp.chunk_id == -2 {
+    return None
+  }
+  match fp.import_field {
+    Some(field) => Some("host." + field)
+    None => Some(fp.mbt_name)
+  }
+}
+
+///|
+fn collect_fn_meta_edges(
+  instrs : Array[Instr],
+  plan : ModulePlan,
+  direct : Map[String, Bool],
+  indirect_sigs : Map[Int32, Bool],
+  ref_funcs : Map[Int32, Bool],
+) -> Unit {
+  for instr in instrs {
+    match instr {
+      Call(fidx) =>
+        match func_ref_symbol(plan, fidx) {
+          Some(sym) => direct[sym] = true
+          None => ()
+        }
+      CallIndirect(tidx, _) =>
+        if tidx >= 0 && tidx < plan.type_to_sig.length() {
+          indirect_sigs[plan.type_to_sig[tidx]] = true
+        }
+      RefFunc(fidx) => ref_funcs[fidx] = true
+      Block(_, body) | Loop(_, body) =>
+        collect_fn_meta_edges(body, plan, direct, indirect_sigs, ref_funcs)
+      If(_, then_b, else_b) => {
+        collect_fn_meta_edges(then_b, plan, direct, indirect_sigs, ref_funcs)
+        collect_fn_meta_edges(else_b, plan, direct, indirect_sigs, ref_funcs)
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
+fn emit_w2m_meta_json(m : WasmModule, plan : ModulePlan) -> String {
+  let sb = StringBuilder(capacity=8192)
+  let min_pages = if plan.has_memory { plan.mem_min } else { 0 }
+  let max_pages = if plan.has_memory { plan.mem_max } else { 0 }
+  sb.write_string("{\n")
+  sb.write_string("  \"schema\": 2,\n")
+  sb.write_string("  \"module\": \{json_escape_str(plan.mod_name)},\n")
+  sb.write_string("  \"memInitial\": \{min_pages},\n")
+  sb.write_string("  \"memMax\": \{max_pages},\n")
+  let shared_s = if plan.mem_shared { "true" } else { "false" }
+  sb.write_string("  \"memShared\": \{shared_s},\n")
+
+  // sigLengths
+  sb.write_string("  \"sigLengths\": {")
+  for sid = 0; sid < plan.canonical_sigs.length(); sid = sid + 1 {
+    if sid > 0 {
+      sb.write_string(", ")
+    }
+    sb.write_string("\"fn_sig_\{sid}\": \{plan.sig_counts[sid]}")
+  }
+  sb.write_string("},\n")
+
+  // imports & hostAssigns & chunkAssigns & funcPacked
+  sb.write_string("  \"imports\": [")
+  let mut imp_first = true
+  for fp in plan.funcs {
+    match (fp.import_field, fp.import_origin) {
+      (Some(field), Some((omod, oname))) => {
+        if !imp_first {
+          sb.write_string(", ")
+        }
+        imp_first = false
+        sb.write_string(
+          "[\{json_escape_str(omod)}, \{json_escape_str(oname)}, \{json_escape_str(field)}, \{fp.sig_id}, \{fp.slot_in_sig}]",
+        )
+      }
+      _ => ()
+    }
+  }
+  sb.write_string("],\n")
+
+  sb.write_string("  \"hostAssigns\": [")
+  let mut ha_first = true
+  for fp in plan.funcs {
+    match fp.import_field {
+      Some(field) => {
+        if !ha_first {
+          sb.write_string(", ")
+        }
+        ha_first = false
+        sb.write_string(
+          "[\"fn_sig_\{fp.sig_id}\", \{fp.slot_in_sig}, \{json_escape_str(field)}]",
+        )
+      }
+      None => ()
+    }
+  }
+  sb.write_string("],\n")
+
+  sb.write_string("  \"chunkAssigns\": [")
+  let mut ca_first = true
+  for fp in plan.funcs {
+    if fp.chunk_id >= 0 {
+      if !ca_first {
+        sb.write_string(", ")
+      }
+      ca_first = false
+      let cname = chunk_pkg_name(fp.chunk_id)
+      let is_ov = if fp.override_field is Some(_) { "true" } else { "false" }
+      sb.write_string(
+        "[\"fn_sig_\{fp.sig_id}\", \{fp.slot_in_sig}, \"\{cname}\", \"\{fp.mbt_name}\", \{fp.wasm_idx}, \{is_ov}]",
+      )
+    }
+  }
+  sb.write_string("],\n")
+
+  sb.write_string("  \"funcPacked\": [")
+  for i = 0; i < plan.funcs.length(); i = i + 1 {
+    if i > 0 {
+      sb.write_string(",")
+    }
+    let fp = plan.funcs[i]
+    if fp.chunk_id == -2 {
+      sb.write_string("-1")
+    } else {
+      let packed = (fp.sig_id << 20) | fp.slot_in_sig
+      sb.write_string(packed.to_string())
+    }
+  }
+  sb.write_string("],\n")
+
+  // table0
+  sb.write_string("  \"table0\": [")
+  if plan.table_mins.length() > 0 {
+    let t0_len = plan.table_mins[0]
+    let t0 = FixedArray::make(t0_len, -1)
+    for elem in m.elems {
+      match elem.mode {
+        Active(table_idx, offset_expr) =>
+          if table_idx == 0 {
+            let off = eval_const_i32(offset_expr)
+            for j = 0; j < elem.func_indices.length(); j = j + 1 {
+              let idx = off + j
+              if idx >= 0 && idx < t0_len {
+                t0[idx] = elem.func_indices[j]
+              }
+            }
+          }
+        _ => ()
+      }
+    }
+    for j = 0; j < t0_len; j = j + 1 {
+      if j > 0 {
+        sb.write_string(",")
+      }
+      sb.write_string(t0[j].to_string())
+    }
+  }
+  sb.write_string("],\n")
+
+  // dataWrites
+  sb.write_string("  \"dataWrites\": [")
+  if plan.use_external_data {
+    let mut dw_first = true
+    let mut bin_off = 0
+    for d in m.datas {
+      let dlen = d.data.length()
+      match d.mode {
+        Active(_, offset_expr) => {
+          let mem_off = eval_const_i32(offset_expr)
+          if !dw_first {
+            sb.write_string(", ")
+          }
+          dw_first = false
+          sb.write_string("[\{mem_off}, \{bin_off}, \{dlen}]")
+        }
+        Passive => ()
+      }
+      bin_off += dlen
+    }
+  }
+  sb.write_string("],\n")
+
+  // globalsInit & globalsTypes
+  sb.write_string("  \"globalsInit\": {")
+  let mut gi_first = true
+  for i = 0; i < m.globals.length(); i = i + 1 {
+    let gidx = plan.num_imported_globals + i
+    let g = m.globals[i]
+    let val_json = match g.init {
+      [I32Const(v)] => v.to_string()
+      [I64Const(v)] => json_escape_str(v.to_string() + "n")
+      [F32Const(v)] =>
+        json_escape_str("f32:" + v.reinterpret_as_int().to_string())
+      [F64Const(v)] =>
+        json_escape_str("f64:" + v.reinterpret_as_int64().to_string())
+      [RefNull(_)] => "-1"
+      [RefFunc(idx)] => idx.to_string()
+      [GlobalGet(idx)] => json_escape_str("g_" + idx.to_string())
+      _ => "0"
+    }
+    if !gi_first {
+      sb.write_string(", ")
+    }
+    gi_first = false
+    sb.write_string("\"g_\{gidx}\": \{val_json}")
+  }
+  sb.write_string("},\n")
+
+  sb.write_string("  \"globalsTypes\": {")
+  for i = 0; i < plan.global_types.length(); i = i + 1 {
+    if i > 0 {
+      sb.write_string(", ")
+    }
+    sb.write_string("\"g_\{i}\": \"\{valtype_to_mbt(plan.global_types[i])}\"")
+  }
+  sb.write_string("},\n")
+
+  // startCall
+  match m.start {
+    Some(sidx) => {
+      let fp = plan.funcs[sidx]
+      sb.write_string(
+        "  \"startCall\": [\"fn_sig_\{fp.sig_id}\", \{fp.slot_in_sig}],\n",
+      )
+    }
+    None => sb.write_string("  \"startCall\": null,\n")
+  }
+
+  // exportsFn & exportsGlobal
+  sb.write_string("  \"exportsFn\": {")
+  let mut ef_first = true
+  for exp in m.exports {
+    match exp.kind {
+      Func => {
+        let fp = plan.funcs[exp.index]
+        if fp.chunk_id != -2 {
+          if !ef_first {
+            sb.write_string(", ")
+          }
+          ef_first = false
+          sb.write_string(
+            "\{json_escape_str(exp.name)}: [\"fn_sig_\{fp.sig_id}\", \{fp.slot_in_sig}, \{fp.wasm_idx}]",
+          )
+        }
+      }
+      _ => ()
+    }
+  }
+  sb.write_string("},\n")
+
+  sb.write_string("  \"exportsGlobal\": {")
+  let mut eg_first = true
+  for exp in m.exports {
+    match exp.kind {
+      Global => {
+        if !eg_first {
+          sb.write_string(", ")
+        }
+        eg_first = false
+        sb.write_string("\{json_escape_str(exp.name)}: \"g_\{exp.index}\"")
+      }
+      _ => ()
+    }
+  }
+  sb.write_string("},\n")
+
+  // Collect addressTakenBySig and callGraph
+  let addr_taken_fidxs : Map[Int32, Bool] = Map([])
+  for elem in m.elems {
+    for fidx in elem.func_indices {
+      if fidx >= 0 {
+        addr_taken_fidxs[fidx] = true
+      }
+    }
+  }
+  for g in m.globals {
+    match g.init {
+      [RefFunc(fidx)] => addr_taken_fidxs[fidx] = true
+      _ => ()
+    }
+  }
+
+  sb.write_string("  \"callGraph\": {\n")
+  let cg_entries : Array[(Int32, FuncPlan)] = []
+  for def_i in plan.reachable_def_indices {
+    let fidx = plan.num_imported_funcs + def_i
+    cg_entries.push((def_i, plan.funcs[fidx]))
+  }
+  cg_entries.sort_by(fn(a, b) { a.1.wasm_idx.compare(b.1.wasm_idx) })
+  for i = 0; i < cg_entries.length(); i = i + 1 {
+    let (def_i, fp) = cg_entries[i]
+    let direct_map : Map[String, Bool] = Map([])
+    let ind_map : Map[Int32, Bool] = Map([])
+    if def_i >= 0 && def_i < m.codes.length() {
+      collect_fn_meta_edges(
+        m.codes[def_i].body,
+        plan,
+        direct_map,
+        ind_map,
+        addr_taken_fidxs,
+      )
+    }
+    let direct_list : Array[String] = []
+    direct_map.each(fn(k, _) { direct_list.push(k) })
+    direct_list.sort()
+    let ind_list : Array[Int32] = []
+    ind_map.each(fn(k, _) { ind_list.push(k) })
+    ind_list.sort()
+
+    let cname = chunk_pkg_name(fp.chunk_id)
+    sb.write_string(
+      "    \"\{fp.mbt_name}\": {\"chunk\": \"\{cname}\", \"sig\": \"fn_sig_\{fp.sig_id}\", \"slot\": \{fp.slot_in_sig}, \"direct\": [",
+    )
+    for j = 0; j < direct_list.length(); j = j + 1 {
+      if j > 0 {
+        sb.write_string(", ")
+      }
+      sb.write_string(json_escape_str(direct_list[j]))
+    }
+    sb.write_string("], \"indirectSigs\": [")
+    for j = 0; j < ind_list.length(); j = j + 1 {
+      if j > 0 {
+        sb.write_string(", ")
+      }
+      sb.write_string("\"fn_sig_\{ind_list[j]}\"")
+    }
+    sb.write_string("]}")
+    if i + 1 < cg_entries.length() {
+      sb.write_string(",")
+    }
+    sb.write_string("\n")
+  }
+  sb.write_string("  },\n")
+
+  // addressTakenBySig
+  let by_sig : Map[Int32, Array[String]] = Map([])
+  let taken_list : Array[Int32] = []
+  addr_taken_fidxs.each(fn(fidx, _) { taken_list.push(fidx) })
+  taken_list.sort()
+  for fidx in taken_list {
+    if fidx >= 0 && fidx < plan.funcs.length() {
+      let fp = plan.funcs[fidx]
+      match func_ref_symbol(plan, fidx) {
+        Some(sym) =>
+          match by_sig.get(fp.sig_id) {
+            Some(arr) => arr.push(sym)
+            None => by_sig[fp.sig_id] = [sym]
+          }
+        None => ()
+      }
+    }
+  }
+  sb.write_string("  \"addressTakenBySig\": {")
+  let mut ats_first = true
+  for sid = 0; sid < plan.canonical_sigs.length(); sid = sid + 1 {
+    match by_sig.get(sid) {
+      Some(arr) => {
+        arr.sort()
+        if !ats_first {
+          sb.write_string(", ")
+        }
+        ats_first = false
+        sb.write_string("\"fn_sig_\{sid}\": [")
+        for j = 0; j < arr.length(); j = j + 1 {
+          if j > 0 {
+            sb.write_string(", ")
+          }
+          sb.write_string(json_escape_str(arr[j]))
+        }
+        sb.write_string("]")
+      }
+      None => ()
+    }
+  }
+  sb.write_string("}\n")
+  sb.write_string("}\n")
+  sb.to_string()
+}
+
+///|
 pub fn transpile(
   m : WasmModule,
   cfg : TranspileConfig,
@@ -1032,6 +1435,7 @@ pub fn transpile(
   files.push({ path: "rt/runtime.mbt", content: emit_rt_runtime(m, plan), })
 
   // chunk_NNN/ packages (only reachable functions!)
+  let opt_stats = OptStats::new()
   let num_live = plan.reachable_def_indices.length()
   let chunk_pkg_content = "import {\n  \"\{cfg.mod_name}/rt\" @rt,\n}\n\nwarnings = \"-1-2-10-14-15-37\"\n"
   for c = 0; c < plan.num_chunks; c = c + 1 {
@@ -1046,7 +1450,7 @@ pub fn transpile(
     let sb = StringBuilder(capacity=4096)
     for k = start_i; k < end_i; k = k + 1 {
       let def_i = plan.reachable_def_indices[k]
-      sb.write_string(emit_defined_function(m, plan, def_i))
+      sb.write_string(emit_defined_function(m, plan, def_i, opt_stats))
     }
     files.push({ path: "\{cname}/funcs.mbt", content: sb.to_string(), })
   }
@@ -1056,6 +1460,7 @@ pub fn transpile(
   files.push({ path: "boot/moon.pkg", content: boot_pkg, })
   files.push({ path: "boot/register.mbt", content: boot_reg, })
   files.push({ path: "boot/module.mbt", content: boot_mod, })
+  files.push({ path: "w2m_meta.json", content: emit_w2m_meta_json(m, plan), })
 
   {
     files,
@@ -1068,6 +1473,15 @@ pub fn transpile(
       num_chunks: plan.num_chunks,
       num_canonical_sigs: plan.canonical_sigs.length(),
       total_data_bytes: plan.total_data_bytes,
+      opt_mem_addr_elided: opt_stats.mem_addr_elided,
+      opt_mem_bce_elided: opt_stats.mem_bce_elided,
+      opt_mem_dom_bce_elided: opt_stats.mem_dom_bce_elided,
+      opt_div_trap_elided: opt_stats.div_trap_elided,
+      opt_atomic_align_elided: opt_stats.atomic_align_elided,
+      opt_b2i_elided: opt_stats.b2i_elided,
+      opt_stack_flushes_elided: opt_stats.stack_flushes_elided,
+      direct_intra_chunk_calls: opt_stats.direct_intra_chunk_calls,
+      indirect_cross_chunk_calls: opt_stats.indirect_cross_chunk_calls,
     },
   }
 }

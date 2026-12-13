@@ -26,7 +26,7 @@ MOON_HOME = os.environ.get("MOON_HOME", os.path.expanduser("~/.moon"))
 MOONC = os.path.join(MOON_HOME, "bin", "moonc")
 MOON_INCLUDE = os.path.join(MOON_HOME, "include")
 MOON_LIB = os.path.join(MOON_HOME, "lib")
-OPT_LEVEL = os.environ.get("WASM2MOON_OPT", "-O1")
+OPT_LEVEL = os.environ.get("WASM2MOON_OPT", "-O2")
 CORE_PKGS = [
     "builtin", "int", "int64", "uint", "uint64", "float", "double", "ref",
 ]
@@ -55,7 +55,7 @@ def compile_chunk(proj_dir, mod_name, chunk_name, rt_core, split_dir, core_deps)
         return chunk_name, None, funcs
 
     chunk_core = os.path.join(
-        proj_dir, "_build", "native", "debug", "build", chunk_name, f"{chunk_name}.core"
+        proj_dir, "_build", "native", "release", "build", chunk_name, f"{chunk_name}.core"
     )
     c_path = os.path.join(split_dir, f"{chunk_name}.c")
     o_path = os.path.join(split_dir, f"{chunk_name}.o")
@@ -120,18 +120,18 @@ def main():
     print(f"[split-build] Project: {mod_name} ({len(chunks)} chunks, opt={OPT_LEVEL})")
 
     t0 = time.time()
-    rt_core = os.path.join(proj_dir, "_build", "native", "debug", "build", "rt", "rt.core")
+    rt_core = os.path.join(proj_dir, "_build", "native", "release", "build", "rt", "rt.core")
     stale_pkgs = []
     if not os.path.exists(rt_core):
         stale_pkgs.append("rt")
     for c in chunks:
-        c_core = os.path.join(proj_dir, "_build", "native", "debug", "build", c, f"{c}.core")
+        c_core = os.path.join(proj_dir, "_build", "native", "release", "build", c, f"{c}.core")
         c_src = os.path.join(proj_dir, c, "funcs.mbt")
         if not os.path.exists(c_core) or os.path.getmtime(c_core) < os.path.getmtime(c_src):
             stale_pkgs.append(c)
     if stale_pkgs:
         print(f"[split-build] Building {len(stale_pkgs)} missing/stale .core files...")
-        run(["moon", "build", "--target", "native", *stale_pkgs], cwd=proj_dir)
+        run(["moon", "build", "--target", "native", "--release", *stale_pkgs], cwd=proj_dir)
 
     core_deps = [
         os.path.join(MOON_LIB, "core", "_build", "native", "release", "bundle", pkg, f"{pkg}.core")
@@ -144,7 +144,7 @@ def main():
     print(f"[split-build] Compiling {len(chunks)} chunks independently to .o ...")
     chunk_objs = []
     all_funcs = {}
-    workers = min(4, os.cpu_count() or 2)
+    workers = min(8, os.cpu_count() or 2)
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {
             ex.submit(compile_chunk, proj_dir, mod_name, c, rt_core, split_dir, core_deps): c
@@ -199,14 +199,14 @@ def main():
         )
 
     print("[split-build] Building boot_split + cmd/boot (zero chunk .core imports)...")
-    run(["moon", "build", "--target", "native", "boot_split"], cwd=proj_dir)
-    subprocess.run(["moon", "build", "--target", "native", "cmd/boot"], cwd=proj_dir, capture_output=True)
+    run(["moon", "build", "--target", "native", "--release", "boot_split"], cwd=proj_dir)
+    subprocess.run(["moon", "build", "--target", "native", "--release", "cmd/boot"], cwd=proj_dir, capture_output=True)
 
     boot_split_core = os.path.join(
-        proj_dir, "_build", "native", "debug", "build", "boot_split", "boot_split.core"
+        proj_dir, "_build", "native", "release", "build", "boot_split", "boot_split.core"
     )
     cmd_boot_core = os.path.join(
-        proj_dir, "_build", "native", "debug", "build", "cmd", "boot", "boot.core"
+        proj_dir, "_build", "native", "release", "build", "cmd", "boot", "boot.core"
     )
     boot_main_c = os.path.join(split_dir, "boot_main.c")
     boot_main_o = os.path.join(split_dir, "boot_main.o")
