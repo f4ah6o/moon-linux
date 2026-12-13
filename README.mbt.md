@@ -8,7 +8,7 @@ A portable Linux machine library and runtime in MoonBit built on **`f4ah6o/wasm2
    - Integrates `f4ah6o/wasm2moon@0.1.0` directly as a MoonBit workspace dependency (`moon.mod` + `moon.work`).
    - Decodes and transpiles `unkernel-up.wasm` (or any WebAssembly module) directly in MoonBit into multi-package chunked MoonBit modules (`rt/`, `chunk_NNN/`, `boot/`, `data.bin`) plus a ready-to-build `cmd/boot/` native harness.
    - **Native target**: `scripts/aot/build_split_native.py` compiles each `chunk_NNN` independently to `.o` (`WASM2MOON_OPT=-O2`) and links a single native `moon-linux` binary with cooperative pthread task switching, write-through `kwblk` (`/dev/wda`, `/dev/wdb`), and Pure MoonBit `AF_VSOCK` host services (`1000:moon-echo`, `1001:moon-crc32`, `1002:moon-info`, `1003:moon-rle`).
-   - **Browser / Node.js Split-ESM target**: `scripts/aot/build_split_js.py` compiles each `chunk_NNN` to standalone ESM modules (`_split_js/chunk_NNN.mjs`, `index.mjs`, `manifest.json`) loaded by `docs/aot-host.mjs` (`loadSplitAotModule`, OPFS/IndexedDB `kwblk`, JSPI cooperative task switcher, and `createVsockHost`).
+   - **Browser / Node.js Split-ESM target**: `scripts/aot/build_split_js.py` compiles each `chunk_NNN` to standalone ESM modules (`_split_js/chunk_NNN.mjs`, `index.mjs`, `manifest.json`) loaded by `docs/aot-host.mjs` (`loadWasm2MoonKernel` / `loadWasm2MoonModule` / `loadSplitAotModule`, Async Split-ESM execution with no JSPI required, OPFS/IndexedDB `kwblk`, cooperative task switcher, and `createVsockHost`).
 2. **Paravirtualized Offload (`offload/`, `shm/`)**:
    - Routes CPU-heavy operations (CRC32, FNV-1a, RLE compression, host-mounted MoonBit functions) over `kwshm` shared memory (`MWSH` frame protocol) and `AF_VSOCK` directly to the host runtime.
 3. **`binfmt_wasm` Direct Execution (`binfmt/`, `engine/`)**:
@@ -62,6 +62,18 @@ python3 scripts/aot/build_split_js.py --async --wasm-custom-sections path/to/unk
 
 Browse the [GitHub Pages demo catalog](https://f4ah6o.github.io/moon-linux/).
 
+All `moon-linux` browser Linux 7.x demos — including the [Linux console](https://f4ah6o.github.io/moon-linux/console.html),
+`osquery`, `dedupe`, `drop-shell`, `explorer`, `stream-sim`, `sidebyside`, and the self-hosted upstream OSS
+[unkernel.dev desktop UI](https://f4ah6o.github.io/moon-linux/unkernel/?net=0) (built from `pithings/unkernel/web` under MIT license) —
+run their Linux 7.x kernel (`unkernel.wasm`, plus optional `unkernel-smp.wasm`), Wayland compositor (`wland.wasm`),
+and GPU passthrough modules (`virgl.wasm`, `kwvk-naga.wasm`) **Wasm-less** via **`f4ah6o/wasm2moon` Split-ESM JavaScript**
+(`docs/vendor/wasm2moon-*/`), without shipping those `.wasm` binaries to GitHub Pages and without requiring WebAssembly JSPI.
+(For SDK compatibility, `docs/aot-host.mjs` wraps loaded Split-ESM modules in a minimal 8-byte empty `WebAssembly.Module` shim and `WebAssembly.Global` export wrappers; no Wasm kernel or compositor bytecode is executed.)
+
+- **Intentional opt-in Wasm demos**: Two features intentionally run WebAssembly on demand:
+  1. [Wasm vs Host JS SQL benchmark (`bench.html`)](https://f4ah6o.github.io/moon-linux/bench.html) and the `moon-sql-bench` guest command load `docs/moon-sql.wasm` to compare `duckdb.mbt/engine` (`--target wasm` vs `--target js`). All other demos run `moon-sql` purely on `--target js` (`docs/moon-sql.mjs`).
+  2. The `moon-wasm` guest command runs a 41-byte sample `.wasm` module on the host via `binfmt_wasm` (it does not install a guest `binfmt_misc` handler).
+
 The [Side by Side (Wasm-less) demo](https://f4ah6o.github.io/moon-linux/sidebyside.html)
 adapts [michidk/sidebyside](https://github.com/michidk/sidebyside) (MIT / Apache-2.0) to run
 Firefox, Chromium, Epiphany, Firefox ESR, and NetSurf side by side in the browser **without
@@ -69,17 +81,15 @@ executing any `.wasm` binaries**: both the Linux 7.x kernel (`unkernel.wasm`) an
 compositor (`wland.wasm`) are AOT-transpiled via `f4ah6o/wasm2moon` into Pure MoonBit Split-ESM
 JavaScript, and nixpkgs NAR decompression uses pure-JavaScript `fzstd`. See
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full third-party license and source notices.
-The [two-VM streaming simulator](https://f4ah6o.github.io/moon-linux/stream-sim.html)
-boots separate sender and receiver guests. On supported browsers it encodes
-the studio canvas, a selected local video, or an opt-in camera feed with
-MediaRecorder and plays received chunks via Media Source Extensions. The link
-is simulated locally; the live SQL statistics are not a network speed test.
-All `moon-linux` browser Linux 7.x demos (including the [Linux console](https://f4ah6o.github.io/moon-linux/console.html),
-`osquery`, `dedupe`, `drop-shell`, `explorer`, `stream-sim`, `sidebyside`, and the self-hosted upstream OSS
-[unkernel.dev desktop UI](https://f4ah6o.github.io/moon-linux/unkernel/?net=0) built from `pithings/unkernel/web` under MIT license)
-run on the **`wasm2moon`-transpiled Async Split-ESM JS kernel** (`docs/vendor/wasm2moon-kernel/`,
-built from Pure MoonBit without shipping `unkernel.wasm` or any `.wasm` kernel assets to GitHub Pages
-and without requiring WebAssembly JSPI). Boot the base shell or Alpine and run:
+
+The [Linux streaming server → browser live monitor (`stream-sim.html`)](https://f4ah6o.github.io/moon-linux/stream-sim.html)
+boots a single Linux 7.x server (`eth0` `10.0.2.15`) that streams real IPv4/TCP (`:9001`, MSE)
+and UDP (`:9002`, WebCodecs with PLI keyframe recovery) packets through a local bandwidth/latency/loss
+shaper directly to the host browser (`10.0.2.2`), with optional zero-copy WebGPU presentation.
+On supported browsers it encodes the studio canvas, a selected local video, or an opt-in camera feed.
+The link is simulated locally; the live `duckdb.mbt` SQL statistics are not a network speed test.
+
+In the [Linux console](https://f4ah6o.github.io/moon-linux/console.html), boot the base shell or Alpine and run:
 
 ```sh
 printf 123456789 | moon-crc32

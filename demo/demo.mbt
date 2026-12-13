@@ -1,6 +1,6 @@
 ///|
 /// Real MoonBit host-command exports invoked directly from inside the live Linux 7.x
-/// kernel (`unkernel.wasm`) via `createKernel({ shm: true, commands })` over AF_VSOCK.
+/// kernel (`wasm2moon` Split-ESM / `unkernel`) via `createKernel({ shm: true, commands })` over AF_VSOCK.
 
 ///|
 /// Real 41-byte WebAssembly module: (module (func (export "main") (result i32) (i32.const 42)))
