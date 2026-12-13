@@ -189,6 +189,12 @@ test("build_split_js.py computes unsigned Wasm memory page count for 2048 MiB+ h
   assert.match(pySrc, /Math\.floor\(memData\.byteLength \/ 65536\)/);
 });
 
+test("build_split_js.py clears stale cross-chunk call aliases when _func is redefined", async () => {
+  const pySrc = await readFile(new URL("../aot/build_split_js.py", import.meta.url), "utf8");
+  const popMatches = pySrc.match(/func_direct_alias\.pop\(fvar,\s*None\)/g) || [];
+  assert.ok(popMatches.length >= 2, "expected func_direct_alias.pop(fvar, None) for non-elided slot and indirect calls");
+});
+
 test("sidebyside iOS/mobile defaults to single lightweight browser and exposes Copy Log + error stack", async () => {
   const sbsHtml = await readFile(new URL("../../docs/sidebyside.html", import.meta.url), "utf8");
   const vmHtml = await readFile(new URL("../../docs/sidebyside-vm.html", import.meta.url), "utf8");
