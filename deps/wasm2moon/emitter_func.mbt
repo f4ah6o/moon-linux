@@ -34,6 +34,7 @@ priv struct ModulePlan {
   use_external_data : Bool
   total_data_bytes : Int32
   enable_opt : Bool
+  enable_recover : Bool
 }
 
 ///|
@@ -335,6 +336,7 @@ fn build_module_plan(
     use_external_data,
     total_data_bytes,
     enable_opt: cfg.enable_opt,
+    enable_recover: cfg.enable_opt && cfg.enable_recover,
   }
 }
 
@@ -651,7 +653,7 @@ priv struct FuncEmitter {
   sb : StringBuilder
   mut label_counter : Int32
   stack : Array[(ValType, String?)]
-  stack_facts : Array[(ValFact, Pred?, Int32?, String?)]
+  stack_facts : Array[(ValFact, Pred?, Int32?, String?, RecoverExpr?)]
   mut local_facts : Array[ValFact]
   opt_stats : OptStats
   frames : Array[Frame]
@@ -747,13 +749,13 @@ fn FuncEmitter::flush_stack(self : FuncEmitter) -> Unit {
           self.line(slot + " = " + expr)
         }
         self.stack[i] = (vt, None)
-        let (fact, pred, loc, _) = self.stack_facts[i]
-        self.stack_facts[i] = (fact, pred, loc, None)
+        let (fact, pred, loc, _, _) = self.stack_facts[i]
+        self.stack_facts[i] = (fact, pred, loc, None, None)
       }
       None => {
-        let (fact, pred, loc, be) = self.stack_facts[i]
-        if be is Some(_) {
-          self.stack_facts[i] = (fact, pred, loc, None)
+        let (fact, pred, loc, be, re) = self.stack_facts[i]
+        if be is Some(_) || re is Some(_) {
+          self.stack_facts[i] = (fact, pred, loc, None, None)
         }
       }
     }
@@ -769,7 +771,7 @@ fn FuncEmitter::flush_stack_ident(
     let (vt, pending) = self.stack[i]
     match pending {
       Some(expr) => {
-        let (fact, pred, loc, be) = self.stack_facts[i]
+        let (fact, pred, loc, be, re) = self.stack_facts[i]
         let mentions = expr_contains_ident(expr, target_ident) ||
           (match be {
             Some(b) => expr_contains_ident(b, target_ident)
@@ -781,23 +783,50 @@ fn FuncEmitter::flush_stack_ident(
             self.line(slot + " = " + expr)
           }
           self.stack[i] = (vt, None)
-          self.stack_facts[i] = (fact, pred, loc, None)
+          self.stack_facts[i] = (fact, pred, loc, None, None)
         } else {
           self.opt_stats.stack_flushes_elided += 1
+          if re is Some(_) {
+            self.stack_facts[i] = (fact, pred, loc, be, re)
+          }
         }
       }
       None => {
-        let (fact, pred, loc, be) = self.stack_facts[i]
+        let (fact, pred, loc, be, re) = self.stack_facts[i]
         match be {
           Some(b) =>
             if expr_contains_ident(b, target_ident) {
-              self.stack_facts[i] = (fact, pred, loc, None)
+              self.stack_facts[i] = (fact, pred, loc, None, None)
             }
-          None => ()
+          None =>
+            if re is Some(_) {
+              self.stack_facts[i] = (fact, pred, loc, None, None)
+            }
         }
       }
     }
   }
+}
+
+///|
+fn FuncEmitter::push_val_recover(
+  self : FuncEmitter,
+  vt : ValType,
+  expr : String,
+  fact : ValFact,
+  pred : Pred?,
+  local_origin : Int32?,
+  rec : RecoverExpr?,
+) -> Unit {
+  if expr.length() <= 240 {
+    self.stack.push((vt, Some(expr)))
+  } else {
+    let depth = self.stack.length()
+    let slot = self.slot_name(depth, vt)
+    self.line(slot + " = " + expr)
+    self.stack.push((vt, None))
+  }
+  self.stack_facts.push((fact, pred, local_origin, None, rec))
 }
 
 ///|
@@ -809,15 +838,7 @@ fn FuncEmitter::push_val_full(
   pred : Pred?,
   local_origin : Int32?,
 ) -> Unit {
-  if expr.length() <= 240 {
-    self.stack.push((vt, Some(expr)))
-  } else {
-    let depth = self.stack.length()
-    let slot = self.slot_name(depth, vt)
-    self.line(slot + " = " + expr)
-    self.stack.push((vt, None))
-  }
-  self.stack_facts.push((fact, pred, local_origin, None))
+  self.push_val_recover(vt, expr, fact, pred, local_origin, None)
 }
 
 ///|
@@ -830,13 +851,13 @@ fn FuncEmitter::push_val_bool(
   let fact = FI32(I32Fact::from_u_range(0UL, 1UL))
   if expr.length() <= 240 {
     self.stack.push((I32, Some(expr)))
-    self.stack_facts.push((fact, pred, None, Some("(" + cmp_expr + ")")))
+    self.stack_facts.push((fact, pred, None, Some("(" + cmp_expr + ")"), None))
   } else {
     let depth = self.stack.length()
     let slot = self.slot_name(depth, I32)
     self.line(slot + " = " + expr)
     self.stack.push((I32, None))
-    self.stack_facts.push((fact, pred, None, None))
+    self.stack_facts.push((fact, pred, None, None, None))
   }
 }
 
@@ -860,7 +881,7 @@ fn FuncEmitter::push_mat_fact(
   let slot = self.slot_name(depth, vt)
   self.line(slot + " = " + expr)
   self.stack.push((vt, None))
-  self.stack_facts.push((fact, None, None, None))
+  self.stack_facts.push((fact, None, None, None, None))
 }
 
 ///|
@@ -873,19 +894,27 @@ fn FuncEmitter::push_mat(
 }
 
 ///|
-fn FuncEmitter::pop_slot_cond(
+fn FuncEmitter::pop_slot_recover(
   self : FuncEmitter,
-) -> (String, ValType, ValFact, Pred?, Int32?, String?) raise TranspileError {
+) -> (String, ValType, ValFact, Pred?, Int32?, String?, RecoverExpr?) raise TranspileError {
   if self.stack.length() == 0 {
     raise TranspileError("virtual stack underflow")
   }
   let (vt, pending) = self.stack.pop().unwrap()
-  let (fact, pred, loc, bool_expr) = self.stack_facts.pop().unwrap()
+  let (fact, pred, loc, bool_expr, rec) = self.stack_facts.pop().unwrap()
   let depth = self.stack.length()
   let expr = match pending {
     Some(e) => e
     None => self.slot_name(depth, vt)
   }
+  (expr, vt, fact, pred, loc, bool_expr, rec)
+}
+
+///|
+fn FuncEmitter::pop_slot_cond(
+  self : FuncEmitter,
+) -> (String, ValType, ValFact, Pred?, Int32?, String?) raise TranspileError {
+  let (expr, vt, fact, pred, loc, bool_expr, _) = self.pop_slot_recover()
   (expr, vt, fact, pred, loc, bool_expr)
 }
 
@@ -916,7 +945,7 @@ fn pred_mentions_local(p : Pred, idx : Int32) -> Bool {
 ///|
 fn FuncEmitter::clear_stack_local_refs(self : FuncEmitter, idx : Int32) -> Unit {
   for i = 0; i < self.stack_facts.length(); i = i + 1 {
-    let (fact, pred, loc, be) = self.stack_facts[i]
+    let (fact, pred, loc, be, re) = self.stack_facts[i]
     let new_pred = match pred {
       Some(p) => if pred_mentions_local(p, idx) { None } else { Some(p) }
       None => None
@@ -925,7 +954,11 @@ fn FuncEmitter::clear_stack_local_refs(self : FuncEmitter, idx : Int32) -> Unit 
       Some(l) => if l == idx { None } else { Some(l) }
       None => None
     }
-    self.stack_facts[i] = (fact, new_pred, new_loc, be)
+    let new_re = match re {
+      Some(r) => if recover_expr_refs_local(r, idx) { None } else { Some(r) }
+      None => None
+    }
+    self.stack_facts[i] = (fact, new_pred, new_loc, be, new_re)
   }
 }
 
@@ -945,6 +978,41 @@ fn FuncEmitter::block_sig(
       (ft.params, ft.results)
     }
   }
+}
+
+///|
+fn FuncEmitter::try_emit_pure_if_branch(
+  self : FuncEmitter,
+  body : Array[Instr],
+  locals : Array[ValFact],
+) -> (String, ValFact)? raise TranspileError {
+  let sub : FuncEmitter = {
+    m: self.m,
+    plan: self.plan,
+    cur_chunk: self.cur_chunk,
+    fn_results: self.fn_results,
+    local_types: self.local_types,
+    sb: StringBuilder(),
+    label_counter: self.label_counter,
+    stack: [],
+    stack_facts: [],
+    local_facts: locals,
+    opt_stats: OptStats::new(),
+    frames: [],
+    is_unreachable: false,
+    max_i32: 0,
+    max_i64: 0,
+    max_f32: 0,
+    max_f64: 0,
+  }
+  sub.emit_instrs(body)
+  if sub.is_unreachable ||
+    sub.sb.to_string().length() > 0 ||
+    sub.stack.length() != 1 {
+    return None
+  }
+  let (expr, _, fact, _, _) = sub.pop_slot_full()
+  Some((expr, fact))
 }
 
 ///|
@@ -1407,7 +1475,7 @@ fn FuncEmitter::emit_instr(
       for r in results {
         let _ = self.slot_name(self.stack.length(), r)
         self.stack.push((r, None))
-        self.stack_facts.push((Top, None, None, None))
+        self.stack_facts.push((Top, None, None, None, None))
       }
     }
     Loop(bt, body) => {
@@ -1457,7 +1525,7 @@ fn FuncEmitter::emit_instr(
       for r in results {
         let _ = self.slot_name(self.stack.length(), r)
         self.stack.push((r, None))
-        self.stack_facts.push((Top, None, None, None))
+        self.stack_facts.push((Top, None, None, None, None))
       }
     }
     If(bt, then_body, else_body) => {
@@ -1479,6 +1547,35 @@ fn FuncEmitter::emit_instr(
         None => "\{cond} != 0"
       }
       let (params, results) = self.block_sig(bt)
+      if self.plan.enable_recover &&
+        params.length() == 0 &&
+        results.length() == 1 &&
+        is_straightline_pure_if_branch(then_body) &&
+        is_straightline_pure_if_branch(else_body) {
+        self.opt_stats.recover_candidates += 1
+        let then_locals = self.local_facts.copy()
+        refine_locals(then_locals, eff_pred, true)
+        let else_locals = self.local_facts.copy()
+        refine_locals(else_locals, eff_pred, false)
+        match
+          (
+            self.try_emit_pure_if_branch(then_body, then_locals),
+            self.try_emit_pure_if_branch(else_body, else_locals),
+          ) {
+          (Some((then_expr, then_fact)), Some((else_expr, else_fact))) => {
+            self.opt_stats.recover_if_expr_applied += 1
+            self.push_val_full(
+              results[0],
+              "(if \{cond_code} { \{then_expr} } else { \{else_expr} })",
+              then_fact.join(else_fact),
+              None,
+              None,
+            )
+            return
+          }
+          _ => self.opt_stats.recover_rejected += 1
+        }
+      }
       let base = self.stack.length() - params.length()
       let lbl = self.next_label("i")
       let saved_stack = self.stack.copy()
@@ -1573,7 +1670,7 @@ fn FuncEmitter::emit_instr(
       for r in results {
         let _ = self.slot_name(self.stack.length(), r)
         self.stack.push((r, None))
-        self.stack_facts.push((Top, None, None, None))
+        self.stack_facts.push((Top, None, None, None, None))
       }
     }
     Br(depth) => {
@@ -1677,6 +1774,23 @@ fn FuncEmitter::emit_instr(
       let (c, _, _, _, _, c_bool) = self.pop_slot_cond()
       let (v2, vt, f2, _, _) = self.pop_slot_full()
       let (v1, _, f1, _, _) = self.pop_slot_full()
+      // Wasm `select` evaluates v1, v2, then c eagerly.
+      // Materialize non-atomic operands so an unselected operand that may trap
+      // (OOB load, div-by-zero, overflow) is still evaluated in Wasm order.
+      let ev1 = if is_trivially_pure_atom(v1) {
+        v1
+      } else {
+        let name = self.next_label("sel1")
+        self.line("let \{name} = \{v1}")
+        name
+      }
+      let ev2 = if is_trivially_pure_atom(v2) {
+        v2
+      } else {
+        let name = self.next_label("sel2")
+        self.line("let \{name} = \{v2}")
+        name
+      }
       let cond_code = match c_bool {
         Some(b) => {
           self.opt_stats.b2i_elided += 1
@@ -1686,7 +1800,7 @@ fn FuncEmitter::emit_instr(
       }
       self.push_val_full(
         vt,
-        "(if \{cond_code} { \{v1} } else { \{v2} })",
+        "(if \{cond_code} { \{ev1} } else { \{ev2} })",
         f1.join(f2),
         None,
         None,
@@ -1705,13 +1819,17 @@ fn FuncEmitter::emit_instr(
       self.clear_stack_local_refs(idx)
     }
     LocalTee(idx) => {
-      let (v, vt, vf, _, _) = self.pop_slot_full()
+      let (v, vt, vf, _, _, _, rec) = self.pop_slot_recover()
       self.flush_stack_ident("l_\{idx}")
       self.line("l_\{idx} = \{v}")
       self.local_facts[idx] = vf
       self.clear_stack_local_refs(idx)
+      let kept_rec = match rec {
+        Some(r) => if recover_expr_refs_local(r, idx) { None } else { Some(r) }
+        None => None
+      }
       self.stack.push((vt, Some("l_\{idx}")))
-      self.stack_facts.push((vf, None, Some(idx), None))
+      self.stack_facts.push((vf, None, Some(idx), None, kept_rec))
     }
     GlobalGet(idx) => {
       let vt = self.plan.global_types[idx]
@@ -2361,10 +2479,25 @@ fn FuncEmitter::emit_instr(
       self.emit_bin_fact(I32, fn(a, b) { "(\{a} | \{b})" }, fn(fa, fb) {
         FI32(I32Fact::bit_or(fa.i32_or_top(), fb.i32_or_top()))
       })
-    I32Xor =>
-      self.emit_bin_fact(I32, fn(a, b) { "(\{a} ^ \{b})" }, fn(fa, fb) {
-        FI32(I32Fact::bit_xor(fa.i32_or_top(), fb.i32_or_top()))
-      })
+    I32Xor => {
+      let (b, _, bf, _, _) = self.pop_slot_full()
+      let (a, _, af, _, _) = self.pop_slot_full()
+      let fa = af.i32_or_top()
+      let fb = bf.i32_or_top()
+      let out_fact = FI32(I32Fact::bit_xor(fa, fb))
+      let expr = if self.plan.enable_recover && fb.as_const() == Some(-1) {
+        self.opt_stats.recover_candidates += 1
+        self.opt_stats.recover_r03_applied += 1
+        "(\{a}).lnot()"
+      } else if self.plan.enable_recover && fa.as_const() == Some(-1) {
+        self.opt_stats.recover_candidates += 1
+        self.opt_stats.recover_r03_applied += 1
+        "(\{b}).lnot()"
+      } else {
+        "(\{a} ^ \{b})"
+      }
+      self.push_val_full(I32, expr, out_fact, None, None)
+    }
     I32Shl => {
       let (b, _, bf, _, _) = self.pop_slot_full()
       let (a, _, af, _, _) = self.pop_slot_full()
@@ -2424,18 +2557,51 @@ fn FuncEmitter::emit_instr(
     I32Rotr => self.emit_bin(I32, fn(a, b) { "@rt.i32_rotr(\{a}, \{b})" })
 
     // i64 numeric
-    I64Clz =>
-      self.emit_un_fact(I64, fn(a) { "@rt.i64_clz(\{a})" }, fn(_) {
-        FI64(I64Fact::from_u_range(0UL, 64UL))
-      })
-    I64Ctz =>
-      self.emit_un_fact(I64, fn(a) { "@rt.i64_ctz(\{a})" }, fn(_) {
-        FI64(I64Fact::from_u_range(0UL, 64UL))
-      })
-    I64Popcnt =>
-      self.emit_un_fact(I64, fn(a) { "@rt.i64_popcnt(\{a})" }, fn(_) {
-        FI64(I64Fact::from_u_range(0UL, 64UL))
-      })
+    I64Clz => {
+      let (a, _, _, _, _) = self.pop_slot_full()
+      self.push_val_recover(
+        I64,
+        "@rt.i64_clz(\{a})",
+        FI64(I64Fact::from_u_range(0UL, 64UL)),
+        None,
+        None,
+        if self.plan.enable_recover {
+          Some(I64Clz(a))
+        } else {
+          None
+        },
+      )
+    }
+    I64Ctz => {
+      let (a, _, _, _, _) = self.pop_slot_full()
+      self.push_val_recover(
+        I64,
+        "@rt.i64_ctz(\{a})",
+        FI64(I64Fact::from_u_range(0UL, 64UL)),
+        None,
+        None,
+        if self.plan.enable_recover {
+          Some(I64Ctz(a))
+        } else {
+          None
+        },
+      )
+    }
+    I64Popcnt => {
+      let (a, _, _, _, _) = self.pop_slot_full()
+      self.push_val_recover(
+        I64,
+        "@rt.i64_popcnt(\{a})",
+        FI64(I64Fact::from_u_range(0UL, 64UL)),
+        None,
+        None,
+        if self.plan.enable_recover {
+          Some(I64Popcnt(a))
+        } else {
+          None
+        },
+      )
+    }
     I64Add =>
       self.emit_bin_fact(I64, fn(a, b) { "(\{a} + \{b})" }, fn(fa, fb) {
         FI64(I64Fact::add(fa.i64_or_top(), fb.i64_or_top()))
@@ -2508,12 +2674,27 @@ fn FuncEmitter::emit_instr(
       self.emit_bin_fact(I64, fn(a, b) { "(\{a} | \{b})" }, fn(fa, fb) {
         FI64(I64Fact::bit_or(fa.i64_or_top(), fb.i64_or_top()))
       })
-    I64Xor =>
-      self.emit_bin_fact(I64, fn(a, b) { "(\{a} ^ \{b})" }, fn(fa, fb) {
-        FI64(I64Fact::bit_xor(fa.i64_or_top(), fb.i64_or_top()))
-      })
-    I64Shl => {
+    I64Xor => {
       let (b, _, bf, _, _) = self.pop_slot_full()
+      let (a, _, af, _, _) = self.pop_slot_full()
+      let fa = af.i64_or_top()
+      let fb = bf.i64_or_top()
+      let out_fact = FI64(I64Fact::bit_xor(fa, fb))
+      let expr = if self.plan.enable_recover && fb.as_const() == Some(-1L) {
+        self.opt_stats.recover_candidates += 1
+        self.opt_stats.recover_r03_applied += 1
+        "(\{a}).lnot()"
+      } else if self.plan.enable_recover && fa.as_const() == Some(-1L) {
+        self.opt_stats.recover_candidates += 1
+        self.opt_stats.recover_r03_applied += 1
+        "(\{b}).lnot()"
+      } else {
+        "(\{a} ^ \{b})"
+      }
+      self.push_val_full(I64, expr, out_fact, None, None)
+    }
+    I64Shl => {
+      let (b, _, bf, _, _, _, brec) = self.pop_slot_recover()
       let (a, _, af, _, _) = self.pop_slot_full()
       let fa = af.i64_or_top()
       let fb = bf.i64_or_top()
@@ -2526,12 +2707,20 @@ fn FuncEmitter::emit_instr(
             "(\{a} << \{k})"
           }
         }
-        None => "(\{a} << (\{b}.to_int() & 63))"
+        None =>
+          match brec {
+            Some(I64ExtendI32S(s)) | Some(I64ExtendI32U(s)) if self.plan.enable_recover => {
+              self.opt_stats.recover_candidates += 1
+              self.opt_stats.recover_r04_applied += 1
+              "(\{a} << (\{s} & 63))"
+            }
+            _ => "(\{a} << (\{b}.to_int() & 63))"
+          }
       }
       self.push_val_full(I64, expr, FI64(I64Fact::shl(fa, fb)), None, None)
     }
     I64ShrS => {
-      let (b, _, bf, _, _) = self.pop_slot_full()
+      let (b, _, bf, _, _, _, brec) = self.pop_slot_recover()
       let (a, _, af, _, _) = self.pop_slot_full()
       let fa = af.i64_or_top()
       let fb = bf.i64_or_top()
@@ -2544,12 +2733,20 @@ fn FuncEmitter::emit_instr(
             "(\{a} >> \{k})"
           }
         }
-        None => "(\{a} >> (\{b}.to_int() & 63))"
+        None =>
+          match brec {
+            Some(I64ExtendI32S(s)) | Some(I64ExtendI32U(s)) if self.plan.enable_recover => {
+              self.opt_stats.recover_candidates += 1
+              self.opt_stats.recover_r04_applied += 1
+              "(\{a} >> (\{s} & 63))"
+            }
+            _ => "(\{a} >> (\{b}.to_int() & 63))"
+          }
       }
       self.push_val_full(I64, expr, FI64(I64Fact::shr_s(fa, fb)), None, None)
     }
     I64ShrU => {
-      let (b, _, bf, _, _) = self.pop_slot_full()
+      let (b, _, bf, _, _, _, brec) = self.pop_slot_recover()
       let (a, _, af, _, _) = self.pop_slot_full()
       let fa = af.i64_or_top()
       let fb = bf.i64_or_top()
@@ -2563,7 +2760,15 @@ fn FuncEmitter::emit_instr(
           }
         }
         None =>
-          "(\{a}.reinterpret_as_uint64() >> (\{b}.to_int() & 63)).reinterpret_as_int64()"
+          match brec {
+            Some(I64ExtendI32S(s)) | Some(I64ExtendI32U(s)) if self.plan.enable_recover => {
+              self.opt_stats.recover_candidates += 1
+              self.opt_stats.recover_r04_applied += 1
+              "(\{a}.reinterpret_as_uint64() >> (\{s} & 63)).reinterpret_as_int64()"
+            }
+            _ =>
+              "(\{a}.reinterpret_as_uint64() >> (\{b}.to_int() & 63)).reinterpret_as_int64()"
+          }
       }
       self.push_val_full(I64, expr, FI64(I64Fact::shr_u(fa, fb)), None, None)
     }
@@ -2614,28 +2819,121 @@ fn FuncEmitter::emit_instr(
       self.emit_bin(F64, fn(a, b) { "@rt.f64_copysign(\{a}, \{b})" })
 
     // Conversions
-    I32WrapI64 =>
-      self.emit_un_fact(I32, fn(a) { "\{a}.to_int()" }, fn(af) {
-        FI32(I32Fact::wrap_i64(af.i64_or_top()))
-      })
+    I32WrapI64 => {
+      let (a, _, af, _, _, _, rec) = self.pop_slot_recover()
+      let out_fact = FI32(I32Fact::wrap_i64(af.i64_or_top()))
+      if self.plan.enable_recover {
+        match rec {
+          Some(I64Clz(x)) => {
+            self.opt_stats.recover_candidates += 1
+            self.opt_stats.recover_r01_applied += 1
+            self.push_val_full(
+              I32,
+              "(\{x}).clz()",
+              FI32(I32Fact::from_u_range(0UL, 64UL)),
+              None,
+              None,
+            )
+            return
+          }
+          Some(I64Ctz(x)) => {
+            self.opt_stats.recover_candidates += 1
+            self.opt_stats.recover_r01_applied += 1
+            self.push_val_full(
+              I32,
+              "(\{x}).ctz()",
+              FI32(I32Fact::from_u_range(0UL, 64UL)),
+              None,
+              None,
+            )
+            return
+          }
+          Some(I64Popcnt(x)) => {
+            self.opt_stats.recover_candidates += 1
+            self.opt_stats.recover_r01_applied += 1
+            self.push_val_full(
+              I32,
+              "(\{x}).popcnt()",
+              FI32(I32Fact::from_u_range(0UL, 64UL)),
+              None,
+              None,
+            )
+            return
+          }
+          Some(I64ExtendI32S(x)) | Some(I64ExtendI32U(x)) => {
+            self.opt_stats.recover_candidates += 1
+            self.opt_stats.recover_r02_applied += 1
+            self.push_val_full(I32, x, out_fact, None, None)
+            return
+          }
+          _ => ()
+        }
+      }
+      self.push_val_recover(
+        I32,
+        "\{a}.to_int()",
+        out_fact,
+        None,
+        None,
+        if self.plan.enable_recover {
+          Some(I32WrapI64(a, af))
+        } else {
+          None
+        },
+      )
+    }
     I32TruncF32S =>
       self.emit_un(I32, fn(a) { "@rt.i32_trunc_f64_s(\{a}.to_double())" })
     I32TruncF32U =>
       self.emit_un(I32, fn(a) { "@rt.i32_trunc_f64_u(\{a}.to_double())" })
     I32TruncF64S => self.emit_un(I32, fn(a) { "@rt.i32_trunc_f64_s(\{a})" })
     I32TruncF64U => self.emit_un(I32, fn(a) { "@rt.i32_trunc_f64_u(\{a})" })
-    I64ExtendI32S =>
-      self.emit_un_fact(I64, fn(a) { "\{a}.to_int64()" }, fn(af) {
-        FI64(I64Fact::extend_i32_s(af.i32_or_top()))
-      })
-    I64ExtendI32U =>
-      self.emit_un_fact(
+    I64ExtendI32S => {
+      let (a, _, af, _, _) = self.pop_slot_full()
+      self.push_val_recover(
         I64,
-        fn(a) {
-          "\{a}.reinterpret_as_uint().to_uint64().reinterpret_as_int64()"
+        "\{a}.to_int64()",
+        FI64(I64Fact::extend_i32_s(af.i32_or_top())),
+        None,
+        None,
+        if self.plan.enable_recover {
+          Some(I64ExtendI32S(a))
+        } else {
+          None
         },
-        fn(af) { FI64(I64Fact::extend_i32_u(af.i32_or_top())) },
       )
+    }
+    I64ExtendI32U => {
+      let (a, _, af, _, _, _, rec) = self.pop_slot_recover()
+      let out_fact = FI64(I64Fact::extend_i32_u(af.i32_or_top()))
+      if self.plan.enable_recover {
+        match rec {
+          Some(I32WrapI64(orig, orig_fact)) => {
+            self.opt_stats.recover_candidates += 1
+            if i64_fact_upper32_zero(orig_fact) {
+              self.opt_stats.recover_r05_applied += 1
+              self.push_val_full(I64, orig, out_fact, None, None)
+              return
+            } else {
+              self.opt_stats.recover_rejected += 1
+            }
+          }
+          _ => ()
+        }
+      }
+      self.push_val_recover(
+        I64,
+        "\{a}.reinterpret_as_uint().to_uint64().reinterpret_as_int64()",
+        out_fact,
+        None,
+        None,
+        if self.plan.enable_recover {
+          Some(I64ExtendI32U(a))
+        } else {
+          None
+        },
+      )
+    }
     I64TruncF32S =>
       self.emit_un(I64, fn(a) { "@rt.i64_trunc_f64_s(\{a}.to_double())" })
     I64TruncF32U =>
@@ -2872,4 +3170,70 @@ fn emit_defined_function(
   }
   out.write_string("}\n\n")
   out.to_string()
+}
+
+///|
+/// Returns true only when `expr` is a simple identifier or numeric literal
+/// that cannot trap or observe/mutate state.
+fn is_trivially_pure_atom(expr : String) -> Bool {
+  if expr.length() == 0 {
+    return false
+  }
+  let mut i = 0
+  let first = expr.get_char(0).unwrap()
+  if first == '-' {
+    if expr.length() == 1 {
+      return false
+    }
+    i = 1
+    while i < expr.length() {
+      let c = expr.get_char(i).unwrap()
+      let ok = (c >= '0' && c <= '9') ||
+        c == 'L' ||
+        c == 'F' ||
+        c == '.' ||
+        c == 'x' ||
+        (c >= 'a' && c <= 'f') ||
+        (c >= 'A' && c <= 'F')
+      if !ok {
+        return false
+      }
+      i += 1
+    }
+    return true
+  }
+  if first >= '0' && first <= '9' {
+    while i < expr.length() {
+      let c = expr.get_char(i).unwrap()
+      let ok = (c >= '0' && c <= '9') ||
+        c == 'L' ||
+        c == 'F' ||
+        c == '.' ||
+        c == 'x' ||
+        (c >= 'a' && c <= 'f') ||
+        (c >= 'A' && c <= 'F')
+      if !ok {
+        return false
+      }
+      i += 1
+    }
+    return true
+  }
+  if (first >= 'a' && first <= 'z') ||
+    (first >= 'A' && first <= 'Z') ||
+    first == '_' {
+    while i < expr.length() {
+      let c = expr.get_char(i).unwrap()
+      let ok = (c >= 'a' && c <= 'z') ||
+        (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') ||
+        c == '_'
+      if !ok {
+        return false
+      }
+      i += 1
+    }
+    return true
+  }
+  false
 }

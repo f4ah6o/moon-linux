@@ -84,6 +84,7 @@ pub(all) struct KernelAotConfig {
   external_data_threshold : Int32
   enable_dce : Bool
   enable_opt : Bool
+  enable_recover : Bool
   override_funcs : Array[String]
   drop_overridden_bodies : Bool
   emit_boot_harness : Bool

@@ -27,6 +27,7 @@ pub(all) struct KernelAotConfig {
   external_data_threshold : Int32
   enable_dce : Bool
   enable_opt : Bool
+  enable_recover : Bool
   override_funcs : Array[String]
   drop_overridden_bodies : Bool
   emit_boot_harness : Bool
@@ -42,6 +43,7 @@ pub fn KernelAotConfig::default(
     external_data_threshold: 65536,
     enable_dce: true,
     enable_opt: true,
+    enable_recover: true,
     override_funcs: [],
     drop_overridden_bodies: false,
     emit_boot_harness: true,
@@ -105,6 +107,7 @@ pub fn transpile_kernel(
     external_data_threshold: config.external_data_threshold,
     enable_dce: config.enable_dce,
     enable_opt: config.enable_opt,
+    enable_recover: config.enable_recover,
     override_funcs: config.override_funcs,
     drop_overridden_bodies: config.drop_overridden_bodies,
   }
