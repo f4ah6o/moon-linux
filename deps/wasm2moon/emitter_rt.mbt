@@ -5,6 +5,7 @@ pub(all) struct TranspileConfig {
   external_data_threshold : Int32 // bytes; if total data > threshold, emit data.bin
   enable_dce : Bool
   enable_opt : Bool
+  enable_recover : Bool
   override_funcs : Array[String]
   drop_overridden_bodies : Bool
 }
@@ -17,6 +18,7 @@ pub fn TranspileConfig::default(mod_name : String) -> TranspileConfig {
     external_data_threshold: 65536,
     enable_dce: true,
     enable_opt: true,
+    enable_recover: true,
     override_funcs: [],
     drop_overridden_bodies: false,
   }
@@ -51,6 +53,14 @@ pub(all) struct TranspileStats {
   opt_atomic_align_elided : Int32
   opt_b2i_elided : Int32
   opt_stack_flushes_elided : Int32
+  opt_recover_r01_applied : Int32
+  opt_recover_r02_applied : Int32
+  opt_recover_r03_applied : Int32
+  opt_recover_r04_applied : Int32
+  opt_recover_r05_applied : Int32
+  opt_recover_if_expr_applied : Int32
+  opt_recover_candidates : Int32
+  opt_recover_rejected : Int32
   direct_intra_chunk_calls : Int32
   indirect_cross_chunk_calls : Int32
 }

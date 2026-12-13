@@ -151,6 +151,7 @@ fn main {
       external_data_threshold,
       enable_dce,
       enable_opt: true,
+      enable_recover: true,
       override_funcs,
       drop_overridden_bodies,
       emit_boot_harness,

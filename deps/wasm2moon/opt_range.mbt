@@ -7,6 +7,14 @@ priv struct OptStats {
   mut atomic_align_elided : Int32
   mut b2i_elided : Int32
   mut stack_flushes_elided : Int32
+  mut recover_r01_applied : Int32
+  mut recover_r02_applied : Int32
+  mut recover_r03_applied : Int32
+  mut recover_r04_applied : Int32
+  mut recover_r05_applied : Int32
+  mut recover_if_expr_applied : Int32
+  mut recover_candidates : Int32
+  mut recover_rejected : Int32
   mut direct_intra_chunk_calls : Int32
   mut indirect_cross_chunk_calls : Int32
 }
@@ -21,6 +29,14 @@ fn OptStats::new() -> OptStats {
     atomic_align_elided: 0,
     b2i_elided: 0,
     stack_flushes_elided: 0,
+    recover_r01_applied: 0,
+    recover_r02_applied: 0,
+    recover_r03_applied: 0,
+    recover_r04_applied: 0,
+    recover_r05_applied: 0,
+    recover_if_expr_applied: 0,
+    recover_candidates: 0,
+    recover_rejected: 0,
     direct_intra_chunk_calls: 0,
     indirect_cross_chunk_calls: 0,
   }
