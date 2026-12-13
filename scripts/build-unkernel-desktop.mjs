@@ -70,6 +70,30 @@ export function patchIndexHtml(src, { injectCoi = false } = {}) {
   let out = src;
   out = replaceOnce(
     out,
+    "<title>unkernel</title>",
+    "<title>unkernel (wasm2moon — Wasm-less Linux)</title>",
+    "web/index.html (title)",
+  );
+  out = replaceOnce(
+    out,
+    '<meta name="description" content="A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.">',
+    '<meta name="description" content="A real Linux kernel, AOT-transpiled via wasm2moon to Split-ESM JavaScript (zero .wasm, no JSPI).">',
+    "web/index.html (description)",
+  );
+  out = replaceOnce(
+    out,
+    '<meta property="og:description" content="A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.">',
+    '<meta property="og:description" content="A real Linux kernel, AOT-transpiled via wasm2moon to Split-ESM JavaScript (zero .wasm, no JSPI).">',
+    "web/index.html (og:description)",
+  );
+  out = replaceOnce(
+    out,
+    "This page boots a Linux kernel compiled to WebAssembly, which needs JavaScript.",
+    "This page boots a Linux kernel transpiled via wasm2moon to Split-ESM JavaScript, which needs JavaScript.",
+    "web/index.html (noscript)",
+  );
+  out = replaceOnce(
+    out,
     '<link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">',
     '<link rel="alternate" type="text/markdown" href="./llms.txt" title="llms.txt">',
     "web/index.html (llms.txt)",
@@ -98,12 +122,62 @@ export function patchIndexHtml(src, { injectCoi = false } = {}) {
 }
 
 export function patchAboutTsx(src) {
-  return replaceOnce(
-    src,
+  let out = src;
+  out = replaceOnce(
+    out,
+    '<p className="text-muted"><b className="font-semibold text-fg">unkernel</b>: Linux compiled to WebAssembly, running unmodified aarch64 user space in your browser tab.</p>',
+    '<p className="text-muted"><b className="font-semibold text-fg">unkernel (wasm2moon)</b>: Linux AOT-transpiled via <A href="https://github.com/f4ah6o/wasm2moon">wasm2moon</A> to Split-ESM JavaScript (zero .wasm, no JSPI), running unmodified aarch64 user space in your browser tab.</p>',
+    "web/src/components/About.tsx (description)",
+  );
+  out = replaceOnce(
+    out,
     '<A href="/licenses.md">licenses</A>',
     '<A href={`${import.meta.env.BASE_URL}licenses.md`}>licenses</A>',
-    "web/src/components/About.tsx",
+    "web/src/components/About.tsx (licenses)",
   );
+  return out;
+}
+
+export function patchBootTs(src) {
+  let out = src;
+  out = replaceOnce(
+    out,
+    'hostLine(`${SGR.bold}unkernel${SGR.off} ${SGR.dim}· Linux on WebAssembly${SGR.off}\\r\\n`);',
+    'hostLine(`${SGR.bold}unkernel${SGR.off} ${SGR.dim}· Linux via wasm2moon Split-ESM (Wasm-less)${SGR.off}\\r\\n`);',
+    "web/src/boot.ts (banner)",
+  );
+  out = replaceOnce(
+    out,
+    '\t\t\tconst rate = `${(d.loaded / 1048576 / Math.max(ms / 1000, 0.001)).toFixed(1)} MiB/s`;\n' +
+      '\t\t\tui.stage("kernel", "done", `${d.url} · ${fmtMiB(d.loaded)} · ${rate}`);\n' +
+      '\t\t\tok(`Downloaded ${smp ? "unkernel-smp.wasm" : "unkernel.wasm"}, ${fmtMiB(d.loaded)}`, ms);',
+    '\t\t\tui.stage("kernel", "done", `${d.url} · wasm2moon Split-ESM`);\n' +
+      '\t\t\tok(`Loaded ${smp ? "wasm2moon-kernel-smp" : "wasm2moon-kernel"} (Split-ESM JS, zero .wasm)`, ms);',
+    "web/src/boot.ts (kernel loaded)",
+  );
+  out = replaceOnce(
+    out,
+    '\t\t\tui.setState("booting", "Compiling");\n' +
+      '\t\t\tsetLive(" .... ", `Compiling the kernel (${fmtMiB(d.loaded)} of WebAssembly)`);',
+    '\t\t\tui.setState("booting", "Preparing");\n' +
+      '\t\t\tsetLive(" .... ", "Preparing the wasm2moon Split-ESM kernel");',
+    "web/src/boot.ts (preparing kernel)",
+  );
+  out = replaceOnce(
+    out,
+    'setLive(" .... ", `Downloading the kernel, ${fmtMiB(d.loaded)}`);',
+    'setLive(" .... ", "Loading wasm2moon Split-ESM kernel (zero .wasm)");',
+    "web/src/boot.ts (loading kernel)",
+  );
+  out = replaceOnce(
+    out,
+    '\t\tok("Compiled the kernel", ui.stageTime("compile"));\n' +
+      '\t\tui.hostLog(`[host] kernel downloaded and compiled in ${fmtS(performance.now() - t0)}`);',
+    '\t\tok("Initialized the wasm2moon kernel", ui.stageTime("compile"));\n' +
+      '\t\tui.hostLog(`[host] wasm2moon Split-ESM kernel loaded and initialized in ${fmtS(performance.now() - t0)}`);',
+    "web/src/boot.ts (initialized kernel)",
+  );
+  return out;
 }
 
 export function patchSwTs(src) {
@@ -539,6 +613,7 @@ export async function buildUnkernelDesktop() {
     await patchFile(path.join(webDir, "scripts/kernel.ts"), patchKernelScript);
     await patchFile(path.join(webDir, "index.html"), (s) => patchIndexHtml(s, { injectCoi: hasSmp && hasCoiSw }));
     await patchFile(path.join(webDir, "src/components/About.tsx"), patchAboutTsx);
+    await patchFile(path.join(webDir, "src/boot.ts"), patchBootTs);
     await patchFile(path.join(webDir, "src/sw.ts"), patchSwTs);
     await patchFile(path.join(webDir, "src/preview.ts"), patchPreviewTs);
     await patchFile(path.join(webDir, "src/config.ts"), (s) => patchConfigTs(s, { enableSmp: hasSmp }));
