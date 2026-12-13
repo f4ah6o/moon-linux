@@ -5,6 +5,7 @@ import {
   normalizeBase,
   patchAboutTsx,
   patchAotHostForVite,
+  patchBootTs,
   patchConfigTs,
   patchIndexHtml,
   patchKernelScript,
@@ -41,16 +42,49 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
   assert.match(kernelTs, /\$\{base\}distros\//);
 
   const indexHtml = patchIndexHtml([
+    "<title>unkernel</title>",
+    '<meta name="description" content="A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.">',
+    '<meta property="og:description" content="A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.">',
     '<link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
     '<link rel="manifest" href="/manifest.webmanifest">',
+    "<noscript>This page boots a Linux kernel compiled to WebAssembly, which needs JavaScript.</noscript>",
   ].join("\n"));
+  assert.match(indexHtml, /<title>unkernel \(wasm2moon — Wasm-less Linux\)<\/title>/);
+  assert.match(indexHtml, /wasm2moon to Split-ESM JavaScript \(zero \.wasm, no JSPI\)/);
+  assert.doesNotMatch(indexHtml, /compiled to WebAssembly/);
   assert.match(indexHtml, /href="\.\/llms\.txt"/);
   assert.match(indexHtml, /href="\.\/apple-touch-icon\.png"/);
   assert.match(indexHtml, /href="\.\/manifest\.webmanifest"/);
 
-  const aboutTsx = patchAboutTsx('<A href="/licenses.md">licenses</A>');
+  const aboutTsx = patchAboutTsx([
+    '<p className="text-muted"><b className="font-semibold text-fg">unkernel</b>: Linux compiled to WebAssembly, running unmodified aarch64 user space in your browser tab.</p>',
+    '<A href="/licenses.md">licenses</A>',
+  ].join("\n"));
+  assert.match(aboutTsx, /unkernel \(wasm2moon\)/);
+  assert.match(aboutTsx, /Split-ESM JavaScript \(zero \.wasm, no JSPI\)/);
+  assert.doesNotMatch(aboutTsx, /compiled to WebAssembly/);
   assert.match(aboutTsx, /\$\{import\.meta\.env\.BASE_URL\}licenses\.md/);
+
+  const bootTs = patchBootTs([
+    '\thostLine(`${SGR.bold}unkernel${SGR.off} ${SGR.dim}· Linux on WebAssembly${SGR.off}\\r\\n`);',
+    '\t\t\tconst rate = `${(d.loaded / 1048576 / Math.max(ms / 1000, 0.001)).toFixed(1)} MiB/s`;',
+    '\t\t\tui.stage("kernel", "done", `${d.url} · ${fmtMiB(d.loaded)} · ${rate}`);',
+    '\t\t\tok(`Downloaded ${smp ? "unkernel-smp.wasm" : "unkernel.wasm"}, ${fmtMiB(d.loaded)}`, ms);',
+    '\t\t\tui.setState("booting", "Compiling");',
+    '\t\t\tsetLive(" .... ", `Compiling the kernel (${fmtMiB(d.loaded)} of WebAssembly)`);',
+    '\t\t\tsetLive(" .... ", `Downloading the kernel, ${fmtMiB(d.loaded)}`);',
+    '\t\tok("Compiled the kernel", ui.stageTime("compile"));',
+    '\t\tui.hostLog(`[host] kernel downloaded and compiled in ${fmtS(performance.now() - t0)}`);',
+  ].join("\n"));
+  assert.match(bootTs, /Linux via wasm2moon Split-ESM \(Wasm-less\)/);
+  assert.match(bootTs, /Loaded \$\{smp \? "wasm2moon-kernel-smp" : "wasm2moon-kernel"\} \(Split-ESM JS, zero \.wasm\)/);
+  assert.match(bootTs, /Preparing the wasm2moon Split-ESM kernel/);
+  assert.match(bootTs, /Loading wasm2moon Split-ESM kernel \(zero \.wasm\)/);
+  assert.match(bootTs, /Initialized the wasm2moon kernel/);
+  assert.doesNotMatch(bootTs, /Linux on WebAssembly/);
+  assert.doesNotMatch(bootTs, /unkernel\.wasm/);
+  assert.doesNotMatch(bootTs, /of WebAssembly/);
 
   const swTs = patchSwTs('const SW_URL = "/vm-sw.js";\nconst SCOPE = "/vm/";');
   assert.match(swTs, /\$\{import\.meta\.env\.BASE_URL\}vm-sw\.js/);
@@ -130,9 +164,13 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
 test("SMP and GPU passthrough options enable COI, worker mode, and Split-ESM URLs", () => {
   const indexWithCoi = patchIndexHtml([
     "<head>",
+    "<title>unkernel</title>",
+    '<meta name="description" content="A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.">',
+    '<meta property="og:description" content="A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.">',
     '<link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
     '<link rel="manifest" href="/manifest.webmanifest">',
+    "<noscript>This page boots a Linux kernel compiled to WebAssembly, which needs JavaScript.</noscript>",
     "</head>",
   ].join("\n"), { injectCoi: true });
   assert.match(indexWithCoi, /<script src="\.\/coi-serviceworker\.js"><\/script>\n<\/head>/);
