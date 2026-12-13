@@ -173,7 +173,7 @@
           <div class="pane-body">
             <div class="diag-grid">
               <div class="diag-card">
-                <div class="diag-label">JSPI / Task Switch</div>
+                <div class="diag-label">Task Switch</div>
                 <div class="diag-val" id="diag-jspi">計測待ち</div>
               </div>
               <div class="diag-card">
@@ -280,8 +280,8 @@
       } catch {
         // Ignore storage access restrictions
       }
-      diagJspi.textContent = caps.jspi ? "Suspending Ready" : "Async Fallback";
-      diagJspi.className = `diag-val ${caps.jspi ? "ok" : "warn"}`;
+      diagJspi.textContent = caps.jspi ? "Async (wasm2moon) / JSPI Ready" : "Async (wasm2moon, JSPI不要)";
+      diagJspi.className = "diag-val ok";
       diagStorage.textContent = `OPFS:${caps.opfs ? (caps.opfsSync ? "sync" : "async") : "off"} / IDB:${caps.indexedDB ? "on" : "off"} / SAB:${caps.sharedArrayBuffer ? "on" : "off"}`;
       const modeText = chkPersist.checked
         ? `ON (${selBackend.value})`

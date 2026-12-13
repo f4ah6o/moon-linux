@@ -13,7 +13,7 @@ This repository (`f4ah6o/moon-linux`, licensed under the Apache License, Version
 - **Usage in `moon-linux`**:
   - Browser launch definitions, tuning flags, console parsers, and remote-control (CDP / WebDriver BiDi) protocol logic in `docs/sidebyside/`
   - Lazy `/nix/store` 9P filesystem (`store.mjs`), NAR/listing parser (`nar.mjs`), NAR fetcher (`fetch-nar.mjs`), and Wayland relay wiring (`gui.mjs`, `vm-main.mjs`)
-  - Verified nixpkgs browser closure manifests in `docs/vendor/closures/*.json` (staged and SHA-256 verified at build time from `michidk/sidebyside@7a10909)`
+  - Verified nixpkgs browser closure manifests in `docs/vendor/closures/*.json` (staged and SHA-256 verified at build time from `michidk/sidebyside@7a10909`)
   - Adapted to run **Wasm-less** via `f4ah6o/wasm2moon` (Async Split-ESM Linux 7.x kernel + Sync Split-ESM `wland` compositor + pure-JS `fzstd` Zstandard decompression)
 
 ```text
@@ -133,11 +133,11 @@ SOFTWARE.
 - **Upstream**: <https://github.com/pithings/unkernel>
 - **npm Package**: `unkernel@0.3.0-261208-e33fa0c` (pinned in `scripts/alpine/package.json`)
 - **License**: **MIT AND GPL-2.0-only**
-  - Linux kernel (`unkernel.wasm`) is licensed under **GPL-2.0-only**.
+  - Linux kernel (`unkernel.wasm`, `unkernel-smp.wasm`) is licensed under **GPL-2.0-only**.
   - Host JavaScript SDK (`dist/web.mjs`, drivers) is licensed under **MIT**.
 - **Usage in `moon-linux`**:
   - Installed via npm at build time (`scripts/alpine/stage-pages.mjs`).
-  - `unkernel.wasm` is transpiled at build time via `f4ah6o/wasm2moon` into Pure MoonBit → Async Split-ESM JavaScript (`docs/vendor/wasm2moon-kernel/`) so no `unkernel.wasm` binary is shipped to GitHub Pages.
+  - `unkernel.wasm` (as well as optional `unkernel-smp.wasm`, `virgl.wasm`, and `kwvk-naga.wasm`) are transpiled at build time via `f4ah6o/wasm2moon` into Pure MoonBit → Split-ESM JavaScript (`docs/vendor/wasm2moon-kernel/`, `docs/vendor/wasm2moon-kernel-smp/`, `docs/vendor/wasm2moon-virgl/`, `docs/vendor/wasm2moon-kwvk-naga/`), and `.wasm` binaries are filtered out before staging so no `unkernel` `.wasm` binaries are shipped to GitHub Pages.
   - Upstream `LICENSE`, `LICENSE-MIT`, and `THIRD-PARTY.md` are staged in `docs/vendor/unkernel/`.
 
 ---
@@ -151,4 +151,4 @@ SOFTWARE.
 
 ## 7. Runtime-Fetched Browser Packages (`cache.nixos.org`)
 
-The Side by Side demo does **not** redistribute Firefox, Chromium, Epiphany, NetSurf, DejaVu Fonts, or CA certificate binaries in this repository. When a user launches a browser pane, the user's browser fetches signed nixpkgs NAR archives directly from `https://cache.nixos.org/` and verifies their SHA-256 hashes against `docs/vendor/closures/*.json` (staged and SHA-256 verified at build time from `michidk/sidebyside@7a10909)`. Each upstream package remains subject to its respective open-source license (e.g., Firefox: MPL-2.0; Chromium: BSD-3-Clause; Epiphany / WebKitGTK: GPL / LGPL; NetSurf: GPL-2.0; DejaVu Fonts: Bitstream Vera / Arev permissive license).
+The Side by Side demo does **not** redistribute Firefox, Chromium, Epiphany, NetSurf, DejaVu Fonts, or CA certificate binaries in this repository. When a user launches a browser pane, the user's browser fetches signed nixpkgs NAR archives directly from `https://cache.nixos.org/` and verifies their SHA-256 hashes against `docs/vendor/closures/*.json` (staged and SHA-256 verified at build time from `michidk/sidebyside@7a10909`). Each upstream package remains subject to its respective open-source license (e.g., Firefox: MPL-2.0; Chromium: BSD-3-Clause; Epiphany / WebKitGTK: GPL / LGPL; NetSurf: GPL-2.0; DejaVu Fonts: Bitstream Vera / Arev permissive license).

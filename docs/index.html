@@ -150,7 +150,7 @@
         <div>
           <h1>moon-linux × wasm2moon × duckdb.mbt — Demo Catalog</h1>
           <p class="sub">
-            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。上流 OSS（MIT）の <code>unkernel.dev</code> デスクトップ UI や <code>michidk/sidebyside</code> も <code>wasm2moon</code> バックエンドで完全 Wasm-less 動作します。
+            <code>f4ah6o/wasm2moon</code> で Pure MoonBit → Split-ESM JS へ AOT 変換したブラウザ内 Linux 7.x カーネル（<code>unkernel.wasm</code> 不使用・JSPI 不要）と Pure MoonBit SQL エンジン（<code>duckdb.mbt/engine</code>）を <code>AF_VSOCK</code> / 9P マウントで連携させたインタラクティブデモ集。上流 OSS（MIT）の <code>unkernel.dev</code> デスクトップ UI や <code>michidk/sidebyside</code> を含め、Linux・Wayland・GPU/Zstd 基盤はすべて Wasm-less で動作します（比較用の <code>bench.html</code> と <code>moon-wasm</code> コマンドのみ任意で Wasm を実行）。
           </p>
         </div>
         <div class="badges">
@@ -250,13 +250,13 @@
         <div class="card-top">
           <span class="card-icon">⚡</span>
           <div class="card-tags">
-            <span class="tag wasm">Browser Wasm</span>
+            <span class="tag wasm">Opt-in Wasm Bench</span>
             <span class="tag sql">Hash Join / TopN</span>
           </div>
         </div>
         <h2>3. Wasm vs Host JS SQL ベンチ対決</h2>
         <p>
-          同一の Pure MoonBit <code>duckdb.mbt/engine</code> コードを <code>--target wasm</code>（線形メモリ Wasm）と <code>--target js</code>（AF_VSOCK ホスト）の両方でビルドし、TopN・Hash Join・Group By をリアルタイム計測比較します。Linux 未起動でも即テスト可能。
+          同一の Pure MoonBit <code>duckdb.mbt/engine</code> コードを <code>--target wasm</code>（<code>moon-sql.wasm</code>）と <code>--target js</code>（AF_VSOCK ホスト）の両方でビルドし、TopN・Hash Join・Group By をリアルタイム計測比較します。Linux 未起動でも即テスト可能。
         </p>
         <div class="card-snippet">moon-sql-bench hashjoin 20000  # Wasm vs Host JS</div>
         <div class="card-footer">
@@ -313,7 +313,7 @@
         </div>
         <h2>6. Core Linux 7.x &amp; wasm2moon AOT コンソール</h2>
         <p>
-          <code>moon-linux</code> のコアコンソール。軽量 Linux 7.x / Alpine Linux 3.24 の起動に加え、<code>f4ah6o/wasm2moon</code> によるブラウザ内 AOT トランスパイル（<code>moon-wasm-aot</code>）、<code>kwblk</code> 永続化・JSPI タスクスイッチ自己診断（<code>moon-aot-info</code>）、<code>moon-crc32</code> / <code>moon-wasm</code> を確認できます。
+          <code>moon-linux</code> のコアコンソール。軽量 Linux 7.x / Alpine Linux 3.24 の起動に加え、<code>f4ah6o/wasm2moon</code> によるブラウザ内 AOT トランスパイル（<code>moon-wasm-aot</code>）、<code>kwblk</code> 永続化・協調タスクスイッチ自己診断（<code>moon-aot-info</code>）、<code>moon-crc32</code> / <code>moon-wasm</code> を確認できます。
         </p>
         <div class="card-snippet">moon-wasm-aot &amp;&amp; moon-aot-info &amp;&amp; echo -n 123456789 | moon-crc32</div>
         <div class="card-footer">
@@ -333,7 +333,7 @@
         </div>
         <h2>7. unkernel.dev フルデスクトップ環境（wasm2moon 版）</h2>
         <p>
-          <code>pithings/unkernel</code> の公式 Web デスクトップ（<code>web/</code> は MIT ライセンス）のカーネルを <code>wasm2moon</code> Async Split-ESM（<code>unkernel.wasm</code> 不使用・<code>.wasm</code> ゼロ・JSPI 不要）に差し替えて同梱。複数タブの <code>wterm</code>、GNOME / KDE / iOS / Windows 2000 テーマ、IndexedDB 永続ディスク、Settings / System 診断を利用できます。
+          <code>pithings/unkernel</code> の公式 Web デスクトップ（<code>web/</code> は MIT ライセンス）のカーネル・Wayland・GPU モジュールを <code>wasm2moon</code> Split-ESM（<code>.wasm</code> ゼロ・JSPI 不要）に差し替えて同梱。複数タブの <code>wterm</code>、GNOME / KDE / iOS / Windows 2000 テーマ、IndexedDB 永続ディスク、Settings / System 診断を利用できます。
         </p>
         <div class="card-snippet">pithings/unkernel/web (MIT) × wasm2moon Split-ESM · Alpine 3.24 · 0 .wasm files</div>
         <div class="card-footer">
@@ -351,8 +351,8 @@
           <span><code>f4ah6o/wasm2moon</code> を MoonBit ワークスペース依存として統合。<code>aot/</code>・<code>cmd/aot-build/</code> で Wasm を Pure MoonBit へ変換し、Native バイナリおよび Split-ESM（<code>aot-host.mjs</code>）の両方をサポート。</span>
         </div>
         <div class="arch-box">
-          <strong>🐧 Linux 7.x Guest (wasm2moon Split-ESM)</strong>
-          <span><code>unkernel.wasm</code> を <code>wasm2moon</code> で Pure MoonBit → Async Split-ESM JS へ AOT 変換して実行。WebAssembly JSPI なしで BusyBox / Alpine 3.24 のシェルとパイプラインをそのまま実行。</span>
+          <strong>🐧 Wasm-less Linux 7.x &amp; Wayland / GPU</strong>
+          <span><code>unkernel.wasm</code>・<code>wland.wasm</code>・GPU モジュールを <code>wasm2moon</code> で Pure MoonBit → Split-ESM JS へ AOT 変換して実行。WebAssembly JSPI なしで BusyBox / Alpine 3.24 のシェルと GUI をそのまま実行。</span>
         </div>
         <div class="arch-box">
           <strong>🔌 AF_VSOCK &amp; 9P Bridge</strong>
@@ -360,7 +360,7 @@
         </div>
         <div class="arch-box">
           <strong>🦆 Pure MoonBit duckdb.mbt/engine</strong>
-          <span>FFI ゼロの Pure MoonBit SQL エンジンを <code>--target js</code> と <code>--target wasm</code> の両方にコンパイルし、<code>append_chunk</code> で高速ロード。</span>
+          <span>FFI ゼロの Pure MoonBit SQL エンジン。通常デモは <code>--target js</code>（Pure JS）のみで動作し、<code>bench.html</code> では比較用に <code>--target wasm</code> も実測可能。</span>
         </div>
       </div>
     </section>
