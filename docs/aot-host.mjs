@@ -895,6 +895,7 @@ export async function runAotHostDiagnostics({
 const WASM2MOON_TAG = Symbol.for("moon-linux.wasm2moon.module");
 const suspendingRawMap = new WeakMap();
 const asyncExportSet = new WeakSet();
+const syncExportSet = new WeakSet();
 let runtimeShimInstalled = false;
 
 function isGuestMemoryBuffer(buf) {
@@ -976,6 +977,7 @@ export function installWasm2MoonRuntime() {
 
   WebAssembly.promising = function (fn) {
     if (asyncExportSet.has(fn)) return fn;
+    if (syncExportSet.has(fn)) return async (...args) => fn(...args);
     if (OrigPromising) return OrigPromising(fn);
     return fn;
   };
@@ -1018,6 +1020,20 @@ export function installWasm2MoonRuntime() {
     return OrigExports.call(WebAssembly.Module, mod);
   };
 
+  function wrapHostImport(raw) {
+    if (!raw) return () => 0;
+    switch (raw.length) {
+      case 0: return (_rt) => raw();
+      case 1: return (_rt, a) => raw(a);
+      case 2: return (_rt, a, b) => raw(a, b);
+      case 3: return (_rt, a, b, c) => raw(a, b, c);
+      case 4: return (_rt, a, b, c, d) => raw(a, b, c, d);
+      case 5: return (_rt, a, b, c, d, e) => raw(a, b, c, d, e);
+      case 6: return (_rt, a, b, c, d, e, f) => raw(a, b, c, d, e, f);
+      default: return (_rt, ...args) => raw(...args);
+    }
+  }
+
   WebAssembly.instantiate = async function (mod, imports) {
     if (mod && mod[WASM2MOON_TAG]) {
       const rawMem = imports?.env?.memory;
@@ -1025,32 +1041,44 @@ export function installWasm2MoonRuntime() {
         rawMem && (rawMem instanceof Uint8Array || isGuestMemoryBuffer(rawMem.buffer))
           ? rawMem
           : undefined;
-      const importOriginMap = buildImportOriginMap(mod.splitIndex);
-      const host = new Proxy({}, {
-        get(_t, prop) {
-          if (typeof prop !== "string") return undefined;
-          let modName;
-          let fnName;
-          const mapped = importOriginMap.get(prop);
-          if (mapped) {
-            [modName, fnName] = mapped;
-          } else if (prop.startsWith("wasi_snapshot_preview1_")) {
-            modName = "wasi_snapshot_preview1";
-            fnName = prop.slice("wasi_snapshot_preview1_".length);
-          } else if (prop.startsWith("unkernel_")) {
-            modName = "unkernel";
-            fnName = prop.slice("unkernel_".length);
-          } else if (prop.startsWith("env_")) {
-            modName = "env";
-            fnName = prop.slice("env_".length);
-          } else {
-            return () => 0;
+      const importsList = mod.splitIndex?.IMPORTS;
+      let host;
+      if (Array.isArray(importsList) && importsList.length > 0) {
+        host = Object.create(null);
+        for (const entry of importsList) {
+          if (Array.isArray(entry) && entry.length >= 3) {
+            const [modName, fnName, field] = entry;
+            const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
+            host[field] = wrapHostImport(raw);
           }
-          const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
-          if (!raw) return () => 0;
-          return (_rt, ...args) => raw(...args);
-        },
-      });
+        }
+      } else {
+        const importOriginMap = buildImportOriginMap(mod.splitIndex);
+        host = new Proxy({}, {
+          get(_t, prop) {
+            if (typeof prop !== "string") return undefined;
+            let modName;
+            let fnName;
+            const mapped = importOriginMap.get(prop);
+            if (mapped) {
+              [modName, fnName] = mapped;
+            } else if (prop.startsWith("wasi_snapshot_preview1_")) {
+              modName = "wasi_snapshot_preview1";
+              fnName = prop.slice("wasi_snapshot_preview1_".length);
+            } else if (prop.startsWith("unkernel_")) {
+              modName = "unkernel";
+              fnName = prop.slice("unkernel_".length);
+            } else if (prop.startsWith("env_")) {
+              modName = "env";
+              fnName = prop.slice("env_".length);
+            } else {
+              return () => 0;
+            }
+            const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
+            return wrapHostImport(raw);
+          },
+        });
+      }
 
       const rt = mod.splitIndex.createRuntime({
         memory: memObj,
@@ -1063,6 +1091,9 @@ export function installWasm2MoonRuntime() {
       }
 
       const isAsyncModule = mod.splitIndex.ASYNC_MODE !== false;
+      const asyncExportsList = Array.isArray(mod.splitIndex.ASYNC_EXPORTS)
+        ? new Set(mod.splitIndex.ASYNC_EXPORTS)
+        : null;
       const exports = {};
       exports.memory = memObj || {
         get buffer() {
@@ -1070,7 +1101,8 @@ export function installWasm2MoonRuntime() {
         },
       };
       for (const [name, [sig, slot]] of Object.entries(mod.splitIndex.EXPORTS || {})) {
-        if (isAsyncModule) {
+        const isExportAsync = asyncExportsList ? asyncExportsList.has(name) : isAsyncModule;
+        if (isExportAsync) {
           const fn = async (...args) => {
             const r = rt[sig][slot](rt, ...args);
             return r instanceof Promise ? await r : r;
@@ -1078,7 +1110,9 @@ export function installWasm2MoonRuntime() {
           asyncExportSet.add(fn);
           exports[name] = fn;
         } else {
-          exports[name] = (...args) => rt[sig][slot](rt, ...args);
+          const fn = (...args) => rt[sig][slot](rt, ...args);
+          syncExportSet.add(fn);
+          exports[name] = fn;
         }
       }
       for (const [name, gKey] of Object.entries(mod.splitIndex.GLOBAL_EXPORTS || {})) {

@@ -549,3 +549,42 @@ export function createRuntime({ memory, host, dataBin, initData = true }) {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with WebAssembly.promising", async () => {
+  installWasm2MoonRuntime();
+  const mod = createWasm2MoonModule({
+    splitIndex: {
+      ASYNC_MODE: true,
+      ASYNC_EXPORTS: ["async_fn"],
+      IMPORTS: [],
+      EXPORTS: {
+        sync_fn: ["fn_sig_0", 0],
+        async_fn: ["fn_sig_0", 1],
+      },
+      GLOBAL_EXPORTS: {},
+      createRuntime({ memory, host }) {
+        return {
+          mem: { data: memory ? new Uint8Array(memory.buffer) : new Uint8Array(65536) },
+          host,
+          fn_sig_0: [
+            (_rt, x) => x * 2,
+            async (_rt, x) => x + 10,
+          ],
+        };
+      },
+    },
+  });
+  const inst = await WebAssembly.instantiate(mod, {});
+  const syncVal = inst.exports.sync_fn(21);
+  assert.equal(syncVal instanceof Promise, false);
+  assert.equal(syncVal, 42);
+
+  // Wrapping sync wasm2moon export with WebAssembly.promising must not throw TypeError
+  const promisedSync = WebAssembly.promising(inst.exports.sync_fn);
+  assert.equal(await promisedSync(21), 42);
+
+  // Async export returns Promise
+  const asyncRes = inst.exports.async_fn(32);
+  assert.equal(asyncRes instanceof Promise, true);
+  assert.equal(await asyncRes, 42);
+});
