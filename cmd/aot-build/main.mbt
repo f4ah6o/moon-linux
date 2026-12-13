@@ -150,6 +150,7 @@ fn main {
       chunk_size,
       external_data_threshold,
       enable_dce,
+      enable_opt: true,
       override_funcs,
       drop_overridden_bodies,
       emit_boot_harness,
