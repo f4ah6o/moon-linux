@@ -304,3 +304,67 @@ test("sidebyside.html overrides demos-common main constraints so browser panes l
   assert.match(sbsHtml, /main\.sbs-workspace\s*\{[\s\S]*width:\s*100%;[\s\S]*max-width:\s*none;[\s\S]*margin:\s*0;[\s\S]*padding:\s*0;/);
   assert.match(sbsHtml, /grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(320px,\s*100%\),\s*1fr\)\)/);
 });
+
+test("fetchNar retries transient network and 5xx failures and fails fast on 404", async () => {
+  const { fetchNar } = await import("../../docs/sidebyside/fetch-nar.mjs");
+  const payload = new Uint8Array([1, 2, 3, 4]);
+  const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", payload));
+  const NIX32 = "0123456789abcdfghijklmnpqrsvwxyz";
+  let nix32 = "";
+  const len = Math.floor((digestBytes.length * 8 + 4) / 5);
+  for (let n = len - 1; n >= 0; n--) {
+    const b = n * 5;
+    const i = b >> 3;
+    const j = b & 7;
+    const c = (digestBytes[i] >> j) | (i + 1 < digestBytes.length ? digestBytes[i + 1] << (8 - j) : 0);
+    nix32 += NIX32[c & 0x1f];
+  }
+  const info = {
+    url: "https://cache.nixos.org/nar/test.nar",
+    fileSize: payload.length,
+    narSize: payload.length,
+    compression: "none",
+    narHash: `sha256:${nix32}`,
+  };
+
+  const origFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      if (calls === 2) return { ok: false, status: 503 };
+      return { ok: true, status: 200, arrayBuffer: async () => payload.buffer.slice(0) };
+    };
+    const out = await fetchNar(info, "test-pkg", { maxAttempts: 4, baseDelayMs: 1 });
+    assert.equal(calls, 3);
+    assert.deepEqual(out, payload);
+
+    let notFoundCalls = 0;
+    globalThis.fetch = async () => {
+      notFoundCalls++;
+      return { ok: false, status: 404 };
+    };
+    await assert.rejects(
+      () => fetchNar(info, "missing-pkg", { maxAttempts: 4, baseDelayMs: 1 }),
+      /missing-pkg: HTTP 404/,
+    );
+    assert.equal(notFoundCalls, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("sidebyside startup prefetching, byte-weighted decoders, and non-blocking Wisp warmup are configured", async () => {
+  const fetchNarSrc = await readFile(new URL("../../docs/sidebyside/fetch-nar.mjs", import.meta.url), "utf8");
+  const storeSrc = await readFile(new URL("../../docs/sidebyside/store.mjs", import.meta.url), "utf8");
+  const vmMainSrc = await readFile(new URL("../../docs/sidebyside/vm-main.mjs", import.meta.url), "utf8");
+
+  assert.match(fetchNarSrc, /queuedBytes/);
+  assert.match(fetchNarSrc, /DOWNLOAD_MAX_ATTEMPTS\s*=\s*4/);
+  assert.match(storeSrc, /const PARALLEL = 8;/);
+  assert.match(storeSrc, /const PREFETCH_MAX_BYTES = 16 \* 2 \*\* 20;/);
+  assert.match(vmMainSrc, /STARTUP_WARM_MAX_BYTES/);
+  assert.match(vmMainSrc, /for \(const path of warmPaths\) store\.prefetch\(path, false\)/);
+  assert.doesNotMatch(vmMainSrc, /await networkReady;/);
+});

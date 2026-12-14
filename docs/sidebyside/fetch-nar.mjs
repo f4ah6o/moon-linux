@@ -3,21 +3,46 @@
 import { checkHash } from "./nar.mjs";
 
 const CACHE = "nars-v1";
+const DOWNLOAD_MAX_ATTEMPTS = 4;
+const RETRY_BASE_MS = 400;
 const isMobileDevice =
   typeof navigator !== "undefined" &&
   (/iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent || "") ||
     (navigator.platform === "MacIntel" && (navigator.maxTouchPoints || 0) > 1));
 
-async function download(info) {
-  const get = async () => {
-    const res = await fetch(info.url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.length !== info.fileSize) {
-      throw new Error(`download is ${bytes.length} bytes, expected ${info.fileSize}`);
+function isRetryableError(err) {
+  if (typeof err?.status === "number") {
+    return err.status === 408 || err.status === 429 || err.status >= 500;
+  }
+  return true;
+}
+
+async function fetchWithRetry(info, { maxAttempts = DOWNLOAD_MAX_ATTEMPTS, baseDelayMs = RETRY_BASE_MS } = {}) {
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(info.url);
+      if (!res.ok) {
+        const err = Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+        throw err;
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length !== info.fileSize) {
+        throw new Error(`download is ${bytes.length} bytes, expected ${info.fileSize}`);
+      }
+      return bytes;
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxAttempts || !isRetryableError(err)) throw err;
+      const delay = baseDelayMs * 2 ** (attempt - 1) + Math.floor(Math.random() * 150);
+      await new Promise((r) => setTimeout(r, delay));
     }
-    return bytes;
-  };
+  }
+  throw lastErr;
+}
+
+async function download(info, opts) {
+  const get = () => fetchWithRetry(info, opts);
   if (!globalThis.caches || !globalThis.navigator?.locks) return get();
   return new Promise((resolve, reject) => {
     void navigator.locks.request(`nar ${info.url}`, async () => {
@@ -35,7 +60,9 @@ async function download(info) {
   });
 }
 
-const DECODERS = 2;
+const DECODERS = isMobileDevice
+  ? 2
+  : Math.min(4, Math.max(2, Math.floor((globalThis.navigator?.hardwareConcurrency || 4) / 2)));
 const decoders = [];
 let nextId = 0;
 let workerDisabled = isMobileDevice || typeof Worker === "undefined";
@@ -60,10 +87,11 @@ function decoder() {
   if (decoders.length < DECODERS) {
     const jobs = new Map();
     const worker = new Worker(new URL("./unzstd.worker.mjs", import.meta.url), { type: "module" });
-    const d = { worker, jobs };
+    const d = { worker, jobs, queuedBytes: 0 };
     worker.onmessage = ({ data }) => {
       const job = jobs.get(data.id);
       jobs.delete(data.id);
+      if (job) d.queuedBytes = Math.max(0, d.queuedBytes - job.size);
       if (data.error) job?.reject(new Error(data.error));
       else job?.resolve(data.out);
     };
@@ -74,6 +102,7 @@ function decoder() {
       });
       for (const job of jobs.values()) job.reject(crashErr);
       jobs.clear();
+      d.queuedBytes = 0;
       worker.terminate();
       const idx = decoders.indexOf(d);
       if (idx >= 0) decoders.splice(idx, 1);
@@ -81,14 +110,19 @@ function decoder() {
     decoders.push(d);
     return d;
   }
-  return decoders.reduce((a, b) => (b.jobs.size < a.jobs.size ? b : a));
+  return decoders.reduce((a, b) =>
+    b.queuedBytes < a.queuedBytes || (b.queuedBytes === a.queuedBytes && b.jobs.size < a.jobs.size) ? b : a,
+  );
 }
 
 function unpackWithWorker(info, compressed) {
-  const { worker, jobs } = decoder();
+  const d = decoder();
+  const { worker, jobs } = d;
   const id = nextId++;
+  const size = info.narSize || compressed.byteLength;
+  d.queuedBytes += size;
   return new Promise((resolve, reject) => {
-    jobs.set(id, { resolve, reject });
+    jobs.set(id, { resolve, reject, size });
     worker.postMessage({ id, compressed, size: info.narSize }, [compressed.buffer]);
   });
 }
@@ -106,8 +140,8 @@ async function unpack(info, compressed) {
   }
 }
 
-export async function fetchNar(info, what) {
-  const compressed = await download(info).catch((err) => {
+export async function fetchNar(info, what, opts) {
+  const compressed = await download(info, opts).catch((err) => {
     throw new Error(`${what}: ${err.message ?? err}`);
   });
   const nar = await unpack(info, compressed);
