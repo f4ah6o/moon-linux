@@ -414,32 +414,34 @@ def apply_shared_atomics(split_dir, built_chunks):
 
 
 DATAVIEW_MEMORY_BODY = {
-    "load_i32": "  if ({s}.dv) return {s}.dv.getInt32({a}, true);\n",
-    "load_i32_unchecked": "  if ({s}.dv) return {s}.dv.getInt32({a}, true);\n",
-    "load_i16_u": "  if ({s}.dv) return {s}.dv.getUint16({a}, true);\n",
-    "load_i16_u_unchecked": "  if ({s}.dv) return {s}.dv.getUint16({a}, true);\n",
-    "load_i16_s": "  if ({s}.dv) return {s}.dv.getInt16({a}, true);\n",
-    "load_i16_s_unchecked": "  if ({s}.dv) return {s}.dv.getInt16({a}, true);\n",
-    "load_i64": "  if ({s}.dv) return {s}.dv.getBigInt64({a}, true);\n",
-    "load_i64_unchecked": "  if ({s}.dv) return {s}.dv.getBigInt64({a}, true);\n",
-    "load_i64_32_u": "  if ({s}.dv) return BigInt({s}.dv.getUint32({a}, true));\n",
-    "load_i64_32_u_unchecked": "  if ({s}.dv) return BigInt({s}.dv.getUint32({a}, true));\n",
-    "load_i64_32_s": "  if ({s}.dv) return BigInt({s}.dv.getInt32({a}, true));\n",
-    "load_i64_32_s_unchecked": "  if ({s}.dv) return BigInt({s}.dv.getInt32({a}, true));\n",
-    "load_f32": "  if ({s}.dv) return {s}.dv.getFloat32({a}, true);\n",
-    "load_f32_unchecked": "  if ({s}.dv) return {s}.dv.getFloat32({a}, true);\n",
-    "load_f64": "  if ({s}.dv) return {s}.dv.getFloat64({a}, true);\n",
-    "load_f64_unchecked": "  if ({s}.dv) return {s}.dv.getFloat64({a}, true);\n",
-    "store_16": "  if ({s}.dv) {{ {s}.dv.setUint16({a}, {v}, true); return; }}\n",
-    "store_16_unchecked": "  if ({s}.dv) {{ {s}.dv.setUint16({a}, {v}, true); return; }}\n",
-    "store_i32": "  if ({s}.dv) {{ {s}.dv.setInt32({a}, {v}, true); return; }}\n",
-    "store_i32_unchecked": "  if ({s}.dv) {{ {s}.dv.setInt32({a}, {v}, true); return; }}\n",
-    "store_i64": "  if ({s}.dv) {{ {s}.dv.setBigInt64({a}, {v}, true); return; }}\n",
-    "store_i64_unchecked": "  if ({s}.dv) {{ {s}.dv.setBigInt64({a}, {v}, true); return; }}\n",
-    "store_f32": "  if ({s}.dv) {{ {s}.dv.setFloat32({a}, {v}, true); return; }}\n",
-    "store_f32_unchecked": "  if ({s}.dv) {{ {s}.dv.setFloat32({a}, {v}, true); return; }}\n",
-    "store_f64": "  if ({s}.dv) {{ {s}.dv.setFloat64({a}, {v}, true); return; }}\n",
-    "store_f64_unchecked": "  if ({s}.dv) {{ {s}.dv.setFloat64({a}, {v}, true); return; }}\n",
+    "load_i32": "  if ({s}.dv) return {s}.dv.getInt32({a} >>> 0, true);\n",
+    "load_i32_unchecked": "  if ({s}.dv) return {s}.dv.getInt32({a} >>> 0, true);\n",
+    "load_i16_u": "  if ({s}.dv) return {s}.dv.getUint16({a} >>> 0, true);\n",
+    "load_i16_u_unchecked": "  if ({s}.dv) return {s}.dv.getUint16({a} >>> 0, true);\n",
+    "load_i16_s": "  if ({s}.dv) return {s}.dv.getInt16({a} >>> 0, true);\n",
+    "load_i16_s_unchecked": "  if ({s}.dv) return {s}.dv.getInt16({a} >>> 0, true);\n",
+    "load_i64": "  if ({s}.dv) return {s}.dv.getBigInt64({a} >>> 0, true);\n",
+    "load_i64_unchecked": "  if ({s}.dv) return {s}.dv.getBigInt64({a} >>> 0, true);\n",
+    "load_i64_32_u": "  if ({s}.dv) return BigInt({s}.dv.getUint32({a} >>> 0, true));\n",
+    "load_i64_32_u_unchecked": "  if ({s}.dv) return BigInt({s}.dv.getUint32({a} >>> 0, true));\n",
+    "load_i64_32_s": "  if ({s}.dv) return BigInt({s}.dv.getInt32({a} >>> 0, true));\n",
+    "load_i64_32_s_unchecked": "  if ({s}.dv) return BigInt({s}.dv.getInt32({a} >>> 0, true));\n",
+    "load_f32": "  if ({s}.dv) return {s}.dv.getFloat32({a} >>> 0, true);\n",
+    "load_f32_unchecked": "  if ({s}.dv) return {s}.dv.getFloat32({a} >>> 0, true);\n",
+    "load_f64": "  if ({s}.dv) return {s}.dv.getFloat64({a} >>> 0, true);\n",
+    "load_f64_unchecked": "  if ({s}.dv) return {s}.dv.getFloat64({a} >>> 0, true);\n",
+    "store_16": "  if ({s}.dv) {{ {s}.dv.setUint16({a} >>> 0, {v}, true); return; }}\n",
+    "store_16_unchecked": "  if ({s}.dv) {{ {s}.dv.setUint16({a} >>> 0, {v}, true); return; }}\n",
+    "store_i32": "  if ({s}.dv) {{ {s}.dv.setInt32({a} >>> 0, {v}, true); return; }}\n",
+    "store_i32_unchecked": "  if ({s}.dv) {{ {s}.dv.setInt32({a} >>> 0, {v}, true); return; }}\n",
+    "store_i64": "  if ({s}.dv) {{ {s}.dv.setBigInt64({a} >>> 0, {v}, true); return; }}\n",
+    "store_i64_unchecked": "  if ({s}.dv) {{ {s}.dv.setBigInt64({a} >>> 0, {v}, true); return; }}\n",
+    "store_f32": "  if ({s}.dv) {{ {s}.dv.setFloat32({a} >>> 0, {v}, true); return; }}\n",
+    "store_f32_unchecked": "  if ({s}.dv) {{ {s}.dv.setFloat32({a} >>> 0, {v}, true); return; }}\n",
+    "store_f64": "  if ({s}.dv) {{ {s}.dv.setFloat64({a} >>> 0, {v}, true); return; }}\n",
+    "store_f64_unchecked": "  if ({s}.dv) {{ {s}.dv.setFloat64({a} >>> 0, {v}, true); return; }}\n",
+    "fill": '  if ({s}.dv) {{ const _d = {a} >>> 0, _n = {v2} >>> 0; if (_d + _n > {s}.byte_len) throw new RangeError("wasm trap: out of bounds memory access"); if (_n > 0) {s}.data.fill({v} & 255, _d, _d + _n); return; }}\n',
+    "copy": '  if ({s}.dv) {{ const _d = {a} >>> 0, _s = {v} >>> 0, _n = {v2} >>> 0; if (_d + _n > {s}.byte_len || _s + _n > {s}.byte_len) throw new RangeError("wasm trap: out of bounds memory access"); if (_n > 0) {s}.data.copyWithin(_d, _s, _s + _n); return; }}\n',
 }
 
 
@@ -474,7 +476,8 @@ def apply_dataview_memory(split_dir, built_chunks):
                     s_p = params[0]
                     a_p = params[1]
                     v_p = params[2] if len(params) >= 3 else ""
-                    guard = tmpl.format(s=s_p, a=a_p, v=v_p)
+                    v2_p = params[3] if len(params) >= 4 else ""
+                    guard = tmpl.format(s=s_p, a=a_p, v=v_p, v2=v2_p)
                     if i + 1 >= len(lines) or lines[i + 1] != guard:
                         out_lines.append(guard)
                         changed = True

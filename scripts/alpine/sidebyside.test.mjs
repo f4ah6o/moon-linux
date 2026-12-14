@@ -229,3 +229,78 @@ test("gui preloads wasm2moon-wland and vm-main logs boot-watch progress and wlan
   assert.match(vmMain, /\[boot-watch\]/);
   assert.match(vmMain, /\/run\/user\/0\/wlandr\.log/);
 });
+
+test("build_split_js.py patches Memory::fill and Memory::copy with unsigned 32-bit offsets for 2048 MiB boundary", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+
+  const dir = await mkdtemp(join(tmpdir(), "moon-linux-dv-"));
+  try {
+    const chunkPath = join(dir, "chunk_000.mjs");
+    const rawChunk = [
+      "function _M0MP36f4ah6o21moon_2dlinux_2dkernel2rt6Memory4fill(self, dst, val, len) {",
+      "  throw new Error('fallback should not run when dv is present');",
+      "}",
+      "function _M0MP36f4ah6o21moon_2dlinux_2dkernel2rt6Memory4copy(self, dst, src, len) {",
+      "  throw new Error('fallback should not run when dv is present');",
+      "}",
+      "export { _M0MP36f4ah6o21moon_2dlinux_2dkernel2rt6Memory4fill as fill, _M0MP36f4ah6o21moon_2dlinux_2dkernel2rt6Memory4copy as copy };",
+    ].join("\n") + "\n";
+    await writeFile(chunkPath, rawChunk);
+
+    const pyScript = [
+      "import sys",
+      `sys.path.insert(0, ${JSON.stringify(fileURLToPath(new URL("../aot", import.meta.url)))})`,
+      "import build_split_js as b",
+      `n = b.apply_dataview_memory(${JSON.stringify(dir)}, ["chunk_000"])`,
+      "assert n == 2, f'expected 2 patched methods, got {n}'",
+    ].join("\n");
+    execFileSync("python3", ["-c", pyScript], { stdio: "pipe" });
+
+    const mod = await import(`file://${chunkPath}`);
+    // Simulate a 2048 MiB (0x80000000) memory object without allocating 2 GiB in CI
+    const recorded = [];
+    const fakeMem = {
+      byte_len: 0x80000000,
+      dv: true,
+      data: {
+        fill(val, start, end) {
+          recorded.push({ op: "fill", val, start, end });
+        },
+        copyWithin(dst, src, end) {
+          recorded.push({ op: "copyWithin", dst, src, end });
+        },
+      },
+    };
+    // Exact 2048 MiB top-of-RAM boundary: dst + len === 0x80000000 (would overflow signed i32 to -2147483648)
+    mod.fill(fakeMem, 0x7ff00000, 0x1ab, 0x100000);
+    mod.copy(fakeMem, 0x7ff00000, 0x7fe00000, 0x100000);
+    assert.deepEqual(recorded, [
+      { op: "fill", val: 0xab, start: 0x7ff00000, end: 0x80000000 },
+      { op: "copyWithin", dst: 0x7ff00000, src: 0x7fe00000, end: 0x7ff00000 },
+    ]);
+    // Out-of-bounds by 1 byte past 2048 MiB must trap
+    assert.throws(() => mod.fill(fakeMem, 0x7ff00000, 0, 0x100001), RangeError);
+    assert.throws(() => mod.copy(fakeMem, 0x7ff00000, 0, 0x100001), RangeError);
+    // 0-length fill at exact end is valid per Wasm spec; 1 byte past end traps
+    mod.fill(fakeMem, 0x80000000 | 0, 0, 0);
+    assert.throws(() => mod.fill(fakeMem, (0x80000001 | 0), 0, 0), RangeError);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("emitter_rt.mbt handles 2048 MiB end boundary in Memory::fill and mem_addr", async () => {
+  const rtSrc = await readFile(new URL("../../deps/wasm2moon/emitter_rt.mbt", import.meta.url), "utf8");
+  assert.match(rtSrc, /if sum > 0x7FFFFFFFUL/);
+  assert.match(rtSrc, /if end_u <= 0x7FFFFFFFUL/);
+});
+
+test("sidebyside.html overrides demos-common main constraints so browser panes lay out horizontally", async () => {
+  const sbsHtml = await readFile(new URL("../../docs/sidebyside.html", import.meta.url), "utf8");
+  assert.match(sbsHtml, /main\.sbs-workspace\s*\{[\s\S]*width:\s*100%;[\s\S]*max-width:\s*none;[\s\S]*margin:\s*0;[\s\S]*padding:\s*0;/);
+  assert.match(sbsHtml, /grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(320px,\s*100%\),\s*1fr\)\)/);
+});

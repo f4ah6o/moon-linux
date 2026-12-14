@@ -259,7 +259,7 @@ fn emit_rt_memory() -> String {
     #|///|
     #|pub fn mem_addr(base : Int, offset : Int) -> Int {
     #|  let sum = base.reinterpret_as_uint().to_uint64() + offset.reinterpret_as_uint().to_uint64()
-    #|  if sum > 0x7FFFFFF0UL {
+    #|  if sum > 0x7FFFFFFFUL {
     #|    abort("wasm trap: out of bounds memory access")
     #|  }
     #|  sum.to_int()
@@ -339,14 +339,23 @@ fn emit_rt_memory() -> String {
     #|pub fn Memory::fill(self : Memory, dst : Int, val : Int, len : Int) -> Unit {
     #|  let d_u = dst.reinterpret_as_uint().to_uint64()
     #|  let n_u = len.reinterpret_as_uint().to_uint64()
-    #|  if d_u + n_u > self.byte_len.to_uint64() {
+    #|  let end_u = d_u + n_u
+    #|  if end_u > self.byte_len.to_uint64() {
     #|    abort("wasm trap: out of bounds memory access")
     #|  }
     #|  if len == 0 {
     #|    return
     #|  }
     #|  let b = (val & 0xFF).to_byte()
-    #|  self.data.fill(b, start=dst, end=dst + len)
+    #|  if end_u <= 0x7FFFFFFFUL {
+    #|    self.data.fill(b, start=dst, end=dst + len)
+    #|  } else {
+    #|    let last = (end_u - 1UL).to_int()
+    #|    if last > dst {
+    #|      self.data.fill(b, start=dst, end=last)
+    #|    }
+    #|    self.data[last] = b
+    #|  }
     #|}
     #|
     #|///|
