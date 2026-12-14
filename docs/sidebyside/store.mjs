@@ -3,8 +3,8 @@
 import { fetchNar } from "./fetch-nar.mjs";
 import { parseListing, parseNar } from "./nar.mjs";
 
-const PARALLEL = 6;
-const PREFETCH_MAX_BYTES = 8 * 2 ** 20;
+const PARALLEL = 8;
+const PREFETCH_MAX_BYTES = 16 * 2 ** 20;
 const LISTING_TIMEOUT_MS = 15_000;
 
 const fsError = (code, message) => Object.assign(new Error(message), { code });

@@ -151,15 +151,28 @@ function guestOutput(browser) {
   });
 }
 
+const STARTUP_WARM_MAX_BYTES = 16 * 2 ** 20;
+
 function startupPaths(manifest, browser) {
-  const paths = new Set(manifest.roots);
+  const urgent = new Set(manifest.roots);
   for (const root of manifest.roots) {
     for (const ref of manifest.paths[root]?.references ?? []) {
       const name = ref.slice(33);
-      if (browser.startupReferences?.some((pkg) => name.startsWith(`${pkg}-`))) paths.add(ref);
+      if (browser.startupReferences?.some((pkg) => name.startsWith(`${pkg}-`))) urgent.add(ref);
     }
   }
-  return [...paths];
+  const warm = new Set();
+  for (const base of urgent) {
+    for (const ref of manifest.paths[base]?.references ?? []) {
+      if (urgent.has(ref)) continue;
+      const size = manifest.paths[ref]?.fileSize ?? Infinity;
+      if (size <= STARTUP_WARM_MAX_BYTES) warm.add(ref);
+    }
+  }
+  const warmSorted = [...warm].sort(
+    (a, b) => (manifest.paths[a]?.fileSize ?? 0) - (manifest.paths[b]?.fileSize ?? 0),
+  );
+  return { urgent: [...urgent], warm: warmSorted };
 }
 
 const USAGE_SCRIPT = `while :; do
@@ -297,7 +310,9 @@ async function main() {
     else logLine(`✗ ${name}: ${e.error}`, "err");
     progress(20 + 75 * Math.min(1, stats.bytes / expected));
   });
-  for (const path of startupPaths(closure, browser)) store.prefetch(path, true);
+  const { urgent: urgentPaths, warm: warmPaths } = startupPaths(closure, browser);
+  for (const path of urgentPaths) store.prefetch(path, true);
+  for (const path of warmPaths) store.prefetch(path, false);
 
   const flags = params.has("flags") ? flagLines(params.get("flags")) : browser.flags.defaults;
   const bad = flags.map((f) => flagError(browser.flags.kind, f)).find(Boolean);
@@ -345,6 +360,7 @@ async function main() {
       progress(100);
       step(`${browser.label} is up`);
       parent.postMessage({ type: "ready", browser: browser.id }, location.origin);
+      reportUsage(booted, browser).catch((err) => console.warn(`resource usage: ${err?.message ?? err}`));
       setTimeout(() => {
         bootEl.hidden = !bootEl.classList.contains("error");
       }, 400);
@@ -362,7 +378,6 @@ async function main() {
   step("Starting Wayland relay (wlandr) + wasm2moon wland compositor");
   await Promise.all([startRelay(booted, await relayPromise), systemFiles(booted, paths)]);
   progress(15);
-  reportUsage(booted, browser).catch((err) => console.warn(`resource usage: ${err?.message ?? err}`));
 
   const launchFor = (at, phone) => browser.launch(at, paths, { mobile: phone, flags });
 
@@ -404,8 +419,8 @@ kill -s KILL -- -${proc.pid}`,
     await proc.ended.catch(() => {});
   }
 
-  step("Connecting to the Wisp internet relay");
-  await networkReady;
+  step("Warming Wisp internet relay in background");
+  void networkReady.then(() => guest("[net] Wisp relay probe finished"));
 
   let now = {
     url: browser.remote && mobile ? "about:blank" : url,
@@ -467,7 +482,7 @@ kill -s KILL -- -${proc.pid}`,
     } finally {
       bootWatchProbing = false;
     }
-  }, 10_000);
+  }, 20_000);
   stopBootWatch = () => clearInterval(bootWatchTimer);
 
   let control = browser.remote
