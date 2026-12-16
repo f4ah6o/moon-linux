@@ -55,7 +55,7 @@ const SIDEBYSIDE_CLOSURES = {
 };
 const closuresVendorDir = new URL("../../docs/vendor/closures/", import.meta.url);
 
-async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode, includeCustomSections = false }) {
+async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode, includeCustomSections = false, extraArgs = [] }) {
   const hasPrebuilt = Boolean(process.env[envVar]);
   if (!hasPrebuilt && !existsSync(wasmPath)) {
     await rm(outDir, { recursive: true, force: true });
@@ -67,7 +67,7 @@ async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode
     console.log(`[stage-pages] Transpiling ${label} with wasm2moon -> ${aotDir}`);
     execFileSync(
       "moon",
-      ["run", "cmd/aot-build", "--target", "native", "--", wasmPath, aotDir],
+      ["run", "cmd/aot-build", "--target", "native", "--release", "--", wasmPath, aotDir, ...extraArgs],
       { cwd: repoRoot, stdio: "inherit" },
     );
   } else {
@@ -144,6 +144,7 @@ await transpileSplitEsm({
   outDir: kernelOutDir,
   mode: "async",
   includeCustomSections: true,
+  extraArgs: ["--fast-memory", "--override", ".La64.jit.*,.Lemu.jitcore.*", "--drop-overridden"],
 });
 
 // 5b. Transpile unkernel-smp.wasm (SMP multi-core with Wasm threads/atomics) -> Async Split-ESM JS.
@@ -155,11 +156,13 @@ await transpileSplitEsm({
   outDir: kernelSmpOutDir,
   mode: "async",
   includeCustomSections: true,
+  extraArgs: ["--fast-memory", "--override", ".La64.jit.*,.Lemu.jitcore.*", "--drop-overridden"],
 });
 
 // 6. Transpile wland.wasm via f4ah6o/wasm2moon (Pure MoonBit) -> Sync Split-ESM JS.
 await transpileSplitEsm({
   label: "wland Wayland compositor",
+  extraArgs: ["--fast-memory"],
   wasmPath: wlandWasmPath,
   aotDir: wlandAotDir,
   envVar: "WASM2MOON_WLAND_AOT_DIR",
@@ -170,6 +173,7 @@ await transpileSplitEsm({
 // 6b. Transpile virgl.wasm (WebGL2 virglrenderer GPU passthrough) -> Sync Split-ESM JS.
 await transpileSplitEsm({
   label: "virgl WebGL2 GPU passthrough",
+  extraArgs: ["--fast-memory"],
   wasmPath: virglWasmPath,
   aotDir: virglAotWorkDir,
   envVar: "WASM2MOON_VIRGL_AOT_DIR",
@@ -180,6 +184,7 @@ await transpileSplitEsm({
 // 6c. Transpile kwvk-naga.wasm (WebGPU SPIR-V -> WGSL shader translator) -> Sync Split-ESM JS.
 await transpileSplitEsm({
   label: "kwvk-naga WebGPU shader translator",
+  extraArgs: ["--fast-memory"],
   wasmPath: kwvkNagaWasmPath,
   aotDir: kwvkNagaAotWorkDir,
   envVar: "WASM2MOON_KWVK_NAGA_AOT_DIR",

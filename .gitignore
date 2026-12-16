@@ -4,6 +4,7 @@ target/
 target
 .mooncakes/
 .moonagent/
+/deps/wasm2moon/
 /docs/demo.mjs
 /docs/moon-sql.mjs
 /docs/moon-sql.wasm

@@ -26,10 +26,9 @@ pub(all) struct KernelAotConfig {
   chunk_size : Int32
   external_data_threshold : Int32
   enable_dce : Bool
-  enable_opt : Bool
-  enable_recover : Bool
   override_funcs : Array[String]
   drop_overridden_bodies : Bool
+  fast_memory : Bool
   emit_boot_harness : Bool
 }
 
@@ -42,10 +41,9 @@ pub fn KernelAotConfig::default(
     chunk_size: 250,
     external_data_threshold: 65536,
     enable_dce: true,
-    enable_opt: true,
-    enable_recover: true,
     override_funcs: [],
     drop_overridden_bodies: false,
+    fast_memory: false,
     emit_boot_harness: true,
   }
 }
@@ -106,10 +104,9 @@ pub fn transpile_kernel(
     chunk_size: config.chunk_size,
     external_data_threshold: config.external_data_threshold,
     enable_dce: config.enable_dce,
-    enable_opt: config.enable_opt,
-    enable_recover: config.enable_recover,
     override_funcs: config.override_funcs,
     drop_overridden_bodies: config.drop_overridden_bodies,
+    fast_memory: config.fast_memory,
   }
   let out = @w2m.transpile(m, w2m_cfg) catch {
     @w2m.TranspileError::TranspileError(msg) =>

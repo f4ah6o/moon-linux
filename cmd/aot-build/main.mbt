@@ -61,6 +61,9 @@ fn print_usage() -> Unit {
   println(
     "  --drop-overridden         Drop generated bodies of overridden funcs",
   )
+  println(
+    "  --fast-memory             Elide bounds checks & mem_addr for trusted workloads",
+  )
   println("  --inline-data             Inline all data segments (no data.bin)")
   println(
     "  --data-threshold <bytes>  External data.bin threshold (default: 65536)",
@@ -84,6 +87,7 @@ fn main {
   let mut enable_dce = true
   let override_funcs : Array[String] = []
   let mut drop_overridden_bodies = false
+  let mut fast_memory = false
   let mut emit_boot_harness = true
   let mut force_boot_harness = false
 
@@ -104,6 +108,8 @@ fn main {
       push_csv(override_funcs, args[i])
     } else if a == "--drop-overridden" {
       drop_overridden_bodies = true
+    } else if a == "--fast-memory" {
+      fast_memory = true
     } else if a == "--inline-data" {
       external_data_threshold = 2147483647
     } else if a == "--data-threshold" && i + 1 < args.length() {
@@ -150,10 +156,9 @@ fn main {
       chunk_size,
       external_data_threshold,
       enable_dce,
-      enable_opt: true,
-      enable_recover: true,
       override_funcs,
       drop_overridden_bodies,
+      fast_memory,
       emit_boot_harness,
     }
     let bundle = @aot.transpile_kernel(raw, config=cfg, force_boot_harness~)
