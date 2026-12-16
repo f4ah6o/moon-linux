@@ -24,6 +24,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
+          repository: f4ah6o/wasm2moon
+          ref: bd06cfa18eb0323a2a27b9bcad6c384add670323
+          path: moon-linux/deps/wasm2moon
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           repository: f4ah6o/duckdb.mbt
           ref: 0067af599ab7464c83cad5164e655a857192ca89
           path: duckdb.mbt

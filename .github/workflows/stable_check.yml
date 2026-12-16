@@ -18,6 +18,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/checkout@v4
+        with:
+          repository: f4ah6o/wasm2moon
+          ref: bd06cfa18eb0323a2a27b9bcad6c384add670323
+          path: deps/wasm2moon
+          persist-credentials: false
+
       - name: Install MoonBit toolchain
         if: runner.os != 'Windows'
         uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
