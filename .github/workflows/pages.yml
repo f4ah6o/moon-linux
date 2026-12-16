@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: f4ah6o/wasm2moon
-          ref: ce9c1ab2f8032f757eb4c160eb4a46014706acd0
+          ref: bd06cfa18eb0323a2a27b9bcad6c384add670323
           path: moon-linux/deps/wasm2moon
           persist-credentials: false
       - uses: actions/checkout@v4

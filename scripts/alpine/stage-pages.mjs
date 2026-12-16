@@ -85,6 +85,13 @@ async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode
   }
   args.push(aotDir, outDir);
   execFileSync("python3", args, { cwd: repoRoot, stdio: "inherit" });
+
+  console.log(`[stage-pages] Minifying Split-ESM ${label} chunks via Pure MoonBit tools/minify_js -> ${outDir}`);
+  execFileSync(
+    "moon",
+    ["run", "tools/minify_js", "--target", "native", "--release", "--", outDir],
+    { cwd: resolve(repoRoot, "deps/wasm2moon"), stdio: "inherit" },
+  );
   return true;
 }
 
