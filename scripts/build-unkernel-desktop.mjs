@@ -530,7 +530,10 @@ export default defineConfig({
 \t\temptyOutDir: true,
 \t\tlicense: { fileName: BUNDLED_LICENSES },
 \t},
-\tworker: { format: "es" },
+\tworker: {
+\t\tformat: "es",
+\t\tplugins: () => [wasm2moonKernelPlugin()],
+\t},
 \tplugins: [
 \t\t{
 \t\t\tname: "unkernel:build-info",
