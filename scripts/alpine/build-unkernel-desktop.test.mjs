@@ -213,10 +213,14 @@ test("build-unkernel-desktop passes KW_GL=0 and KW_VK=0 so kernel.ts never looks
   assert.match(src, /KW_VK:\s*"0"/);
 });
 
-test("generateStaticViteConfig binds pure-JS wasm2moon host API into unkernel and wland modules", () => {
+test("generateStaticViteConfig binds pure-JS wasm2moon host API into unkernel SDK, web/src, and wland modules", () => {
   const viteCfg = generateStaticViteConfig("/moon-linux/unkernel/");
   assert.match(viteCfg, /getWasm2MoonHostApi as __getWasm2MoonHostApi/);
   assert.match(viteCfg, /const WebAssembly = __getWasm2MoonHostApi\(\);/);
+  assert.match(viteCfg, /const upstreamJsDir = `\$\{path\.resolve\(import\.meta\.dirname, "\.\.\/js"\)\.replaceAll\("\\\\", "\/"\)\}\/`;/);
+  assert.match(viteCfg, /const webSrcDir = `\$\{path\.resolve\(import\.meta\.dirname, "src"\)\.replaceAll\("\\\\", "\/"\)\}\/`;/);
+  assert.match(viteCfg, /cleanId\.startsWith\(upstreamJsDir\)/);
+  assert.match(viteCfg, /cleanId\.startsWith\(webSrcDir\)/);
   assert.match(viteCfg, /cleanId\.includes\("\/unkernel\/"\)/);
   assert.match(viteCfg, /cleanId\.includes\("\/wland\/"\)/);
 });
