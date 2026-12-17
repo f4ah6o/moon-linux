@@ -12,7 +12,7 @@
  */
 
 import { installWasm2MoonRuntime, loadWasm2MoonKernel } from "../aot-host.mjs";
-import { buildTar, extractTarGzToMemoryFs, gunzip } from "./tar.mjs";
+import { buildTar, extractTarGzToMemoryFs, fetchBytesWithRetry, gunzip } from "./tar.mjs";
 import {
   MountRouter,
   compileMooncModule,
@@ -112,29 +112,13 @@ function renderFileTabs() {
 }
 
 async function fetchBytesWithProgress(url, label) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-  const total = Number(res.headers.get("content-length") || 0);
-  if (!res.body) return new Uint8Array(await res.arrayBuffer());
-  const reader = res.body.getReader();
-  const chunks = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    const mb = (received / 1048576).toFixed(1);
-    const pct = total ? ` (${Math.round((received / total) * 100)}%)` : "";
-    setStatus(`Downloading ${label}: ${mb} MB${pct}...`);
-  }
-  const out = new Uint8Array(received);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.length;
-  }
-  return out;
+  return fetchBytesWithRetry(url, {
+    onProgress: (received, total) => {
+      const mb = (received / 1048576).toFixed(1);
+      const pct = total ? ` (${Math.round((received / total) * 100)}%)` : "";
+      setStatus(`Downloading ${label}: ${mb} MB${pct}...`);
+    },
+  });
 }
 
 async function syncDirtyFilesToGuest() {
@@ -180,17 +164,18 @@ async function ensureMooncWasmLoaded() {
     throw new Error("このブラウザでは Wasm-GC が利用できないため Mode B (moonc.wasm) は実行できません。Mode C（完全 Wasm ゼロ）をご利用ください。");
   }
   const t0 = performance.now();
-  setStatus("Downloading moonc.wasm (Wasm-GC) from bobzhang.github.io/mbtkernel...");
-  const res = await fetch(`${ASSET_BASE}moonc.wasm`);
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching moonc.wasm`);
-  mooncModule = await compileMooncModule(res);
+  const bytes = await fetchBytesWithProgress(`${ASSET_BASE}moonc.wasm`, "moonc.wasm (Wasm-GC)");
+  setStatus("Compiling host moonc.wasm (Wasm-GC)...");
+  mooncModule = await compileMooncModule(bytes);
   appendTerm(`# Compiled host moonc.wasm (Wasm-GC) in ${Math.round(performance.now() - t0)} ms\n`, "meta-line");
 }
 
-async function ensureNativeMooncLoaded() {
+async function ensureNativeMooncLoaded(prefetchedGz = null) {
   if (nativeMooncLoaded) return;
   const t0 = performance.now();
-  const gz = await fetchBytesWithProgress(`${ASSET_BASE}moonc-aarch64.gz`, "native aarch64 moonc");
+  const gz =
+    prefetchedGz ||
+    (await fetchBytesWithProgress(`${ASSET_BASE}moonc-aarch64.gz`, "native aarch64 moonc"));
   setStatus("Decompressing native aarch64 moonc (26 MB ELF)...");
   const raw = await gunzip(gz);
   runtimeFs.writeFile("/bin/moonc-native", raw, { mode: 0o755 });
@@ -215,11 +200,15 @@ async function bootKernel() {
     installWasm2MoonRuntime();
     setStatus("Loading wasm2moon Split-ESM Linux kernel (zero .wasm, no JSPI)...");
 
-    const [loadedSdk, kernelMod, runtimeGz, coreGz] = await Promise.all([
+    const prefetchNative = currentMode === "wasmless" || !detectWasmGcSupport();
+    const [loadedSdk, kernelMod, runtimeGz, coreGz, prefetchedNativeGz] = await Promise.all([
       import("../vendor/unkernel/dist/web.mjs"),
       loadWasm2MoonKernel(new URL("../vendor/wasm2moon-kernel/", import.meta.url)),
       fetchBytesWithProgress(`${ASSET_BASE}runtime-base.tar.gz`, "Rust moon + glibc"),
       fetchBytesWithProgress(`${ASSET_BASE}core-bundle.tar.gz`, "MoonBit core stdlib"),
+      prefetchNative
+        ? fetchBytesWithProgress(`${ASSET_BASE}moonc-aarch64.gz`, "native aarch64 moonc")
+        : Promise.resolve(null),
     ]);
     sdk = loadedSdk;
 
@@ -357,7 +346,7 @@ EOF
     ]);
 
     if (currentMode === "wasmless") {
-      await ensureNativeMooncLoaded();
+      await ensureNativeMooncLoaded(prefetchedNativeGz);
     }
 
     const totalSec = ((performance.now() - tTotal) / 1000).toFixed(1);
@@ -371,6 +360,14 @@ EOF
     );
     await runGuestCommand("moon version --all", { mode: currentMode });
   } catch (err) {
+    if (vm) {
+      try {
+        vm.stop?.();
+      } catch {
+        // ignore
+      }
+      vm = null;
+    }
     setStatus(`Boot failed: ${err?.message || err}`, true);
     appendTerm(`ERROR: ${err?.stack || err}\n`, "err-line");
     elBtnBoot.disabled = false;

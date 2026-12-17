@@ -1,10 +1,69 @@
 /**
- * Minimal zero-dependency POSIX ustar tar + gzip utilities for browser and Node.js.
- * Pure JS — zero WebAssembly API usage.
+ * Minimal zero-dependency POSIX ustar tar + gzip + resilient fetch utilities
+ * for browser and Node.js. Pure JS — zero WebAssembly API usage.
  */
 
 const textDecoder = new TextDecoder("utf-8");
 const textEncoder = new TextEncoder();
+
+/**
+ * Fetch a binary asset with CORS, no credentials, streaming progress, and
+ * automatic retry with exponential backoff on transient network errors
+ * (e.g., stale HTTP/2 connections -> TypeError: Failed to fetch) or 5xx.
+ */
+export async function fetchBytesWithRetry(
+  url,
+  { onProgress, maxAttempts = 4, baseDelayMs = 400, fetchImpl = globalThis.fetch } = {},
+) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const init = {
+        mode: "cors",
+        credentials: "omit",
+        ...(attempt > 1 ? { cache: "no-store" } : {}),
+      };
+      const res = await fetchImpl(url, init);
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status} fetching ${url}`);
+        // Retry on 5xx / 429; fail fast on 4xx client errors
+        if (res.status >= 500 || res.status === 429) {
+          throw err;
+        }
+        throw Object.assign(err, { noRetry: true });
+      }
+      const total = Number(res.headers?.get?.("content-length") || 0);
+      if (!res.body || typeof res.body.getReader !== "function") {
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (onProgress) onProgress(bytes.length, total || bytes.length);
+        return bytes;
+      }
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        if (onProgress) onProgress(received, total);
+      }
+      const out = new Uint8Array(received);
+      let off = 0;
+      for (const c of chunks) {
+        out.set(c, off);
+        off += c.length;
+      }
+      return out;
+    } catch (err) {
+      lastErr = err;
+      if (err?.noRetry || attempt >= maxAttempts) throw err;
+      const delay = baseDelayMs * Math.pow(2, attempt - 1);
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+  throw lastErr;
+}
 
 export async function gunzip(bytes) {
   const ds = new DecompressionStream("gzip");

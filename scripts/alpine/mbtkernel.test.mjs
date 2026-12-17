@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { buildTar, parseTar } from "../../docs/mbtkernel/tar.mjs";
-import { MountRouter, normalizePath, runNodeHost } from "../../docs/mbtkernel/moonc-host.mjs";
+import { buildTar, fetchBytesWithRetry, parseTar } from "../../docs/mbtkernel/tar.mjs";
+import {
+  MountRouter,
+  detectWasmGcSupport,
+  normalizePath,
+  runNodeHost,
+} from "../../docs/mbtkernel/moonc-host.mjs";
 import { PROJECTS } from "../../docs/mbtkernel/projects.mjs";
 
 function makeMemFs(initial = {}) {
@@ -38,6 +43,81 @@ test("mbtkernel tar buildTar / parseTar round-trips nested paths with zero WebAs
     assert.equal(new TextDecoder().decode(entries[0].data), 'name = "demo/hello"\n');
     assert.equal(entries[1].path, "work/cmd/main/main.mbt");
     assert.equal(new TextDecoder().decode(entries[1].data), "fn main { println(42) }\n");
+  } finally {
+    if (origDesc) Object.defineProperty(globalThis, "WebAssembly", origDesc);
+  }
+});
+
+test("mbtkernel fetchBytesWithRetry recovers from transient Failed to fetch with CORS/no-store and fails fast on 404", async () => {
+  const seenInits = [];
+  let calls = 0;
+  const bytes = await fetchBytesWithRetry("https://example.invalid/moonc-aarch64.gz", {
+    baseDelayMs: 1,
+    maxAttempts: 3,
+    fetchImpl: async (_url, init) => {
+      seenInits.push(init);
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-length": "4" }),
+        arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+      };
+    },
+  });
+  assert.deepEqual([...bytes], [1, 2, 3, 4]);
+  assert.equal(calls, 2);
+  assert.equal(seenInits[0].mode, "cors");
+  assert.equal(seenInits[0].credentials, "omit");
+  assert.equal(seenInits[0].cache, undefined);
+  assert.equal(seenInits[1].cache, "no-store");
+
+  let notFoundCalls = 0;
+  await assert.rejects(
+    fetchBytesWithRetry("https://example.invalid/missing", {
+      baseDelayMs: 1,
+      maxAttempts: 3,
+      fetchImpl: async () => {
+        notFoundCalls += 1;
+        return { ok: false, status: 404, headers: new Headers() };
+      },
+    }),
+    /HTTP 404/,
+  );
+  assert.equal(notFoundCalls, 1);
+});
+
+test("mbtkernel detectWasmGcSupport uses exact 3-byte Wasm-GC type section and never throws when WebAssembly is disabled", () => {
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, "WebAssembly");
+  let probedBytes = null;
+  Object.defineProperty(globalThis, "WebAssembly", {
+    configurable: true,
+    value: {
+      validate(bytes) {
+        probedBytes = [...bytes];
+        return true;
+      },
+    },
+  });
+  try {
+    assert.equal(detectWasmGcSupport(), true);
+    assert.deepEqual(probedBytes, [
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      0x01, 0x03, 0x01, 0x5f, 0x00,
+    ]);
+  } finally {
+    if (origDesc) Object.defineProperty(globalThis, "WebAssembly", origDesc);
+  }
+
+  Object.defineProperty(globalThis, "WebAssembly", {
+    configurable: true,
+    get() {
+      throw new Error("WebAssembly disabled");
+    },
+  });
+  try {
+    assert.equal(detectWasmGcSupport(), false);
   } finally {
     if (origDesc) Object.defineProperty(globalThis, "WebAssembly", origDesc);
   }
