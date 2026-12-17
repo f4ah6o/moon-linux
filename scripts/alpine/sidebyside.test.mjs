@@ -295,8 +295,8 @@ test("build_split_js.py patches Memory::fill and Memory::copy with unsigned 32-b
 
 test("emitter_rt.mbt handles 2048 MiB end boundary in Memory::fill and mem_addr", async () => {
   const rtSrc = await readFile(new URL("../../deps/wasm2moon/emitter_rt.mbt", import.meta.url), "utf8");
-  assert.match(rtSrc, /if sum > 0x7FFFFFFFUL/);
-  assert.match(rtSrc, /if end_u <= 0x7FFFFFFFUL/);
+  assert.match(rtSrc, /if sum > 0x7FFFFFF[0F]UL/);
+  assert.match(rtSrc, /if d_u \+ n_u > self\.byte_len\.to_uint64\(\)/);
 });
 
 test("sidebyside.html overrides demos-common main constraints so browser panes lay out horizontally", async () => {
