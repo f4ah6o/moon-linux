@@ -3,6 +3,12 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { buildTar, fetchBytesWithRetry, parseTar } from "../../docs/mbtkernel/tar.mjs";
 import {
+  COMPARE_TASKS,
+  computeCompareProgress,
+  createCompareRows,
+  renderCompareTableRowsHtml,
+} from "../../docs/mbtkernel/compare-ui.mjs";
+import {
   MountRouter,
   detectWasmGcSupport,
   normalizePath,
@@ -123,6 +129,41 @@ test("mbtkernel detectWasmGcSupport uses exact 3-byte Wasm-GC type section and n
   }
 });
 
+test("mbtkernel compare-ui renders incremental row progress, live elapsed timer, ratio, and cancellation", () => {
+  const rows = createCompareRows(COMPARE_TASKS);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(computeCompareProgress(rows, false), { completed: 0, total: 6, pct: 5 });
+
+  // Initial table shows all 3 rows as pending
+  const initialHtml = renderCompareTableRowsHtml(rows, 1000);
+  assert.match(initialHtml, /moon build --target js \(cold\)/);
+  assert.match(initialHtml, /待機中/);
+
+  // Row 0 Mode B done, Mode C running for 2.5s
+  rows[0].b = { status: "done", wallMs: 800, exitCode: 0, startedAt: null };
+  rows[0].c = { status: "running", wallMs: null, exitCode: null, startedAt: 1000 };
+  const midProgress = computeCompareProgress(rows, true);
+  assert.equal(midProgress.completed, 1);
+  assert.equal(midProgress.total, 6);
+  assert.ok(midProgress.pct > 10 && midProgress.pct < 50);
+
+  const midHtml = renderCompareTableRowsHtml(rows, 3500);
+  assert.match(midHtml, /class="running-row"/);
+  assert.match(midHtml, /800 ms/);
+  assert.match(midHtml, /実行中 2\.5 s/);
+  assert.match(midHtml, /計測中\.\.\./);
+
+  // Row 0 Mode C completes -> ratio appears immediately while rows 1 & 2 are cancelled
+  rows[0].c = { status: "done", wallMs: 12000, exitCode: 0, startedAt: null };
+  rows[1].b.status = "cancelled";
+  rows[1].c.status = "cancelled";
+  const doneRowHtml = renderCompareTableRowsHtml(rows, 15000);
+  assert.match(doneRowHtml, /class="done-row"/);
+  assert.match(doneRowHtml, /12,000 ms \(12\.0s\)/);
+  assert.match(doneRowHtml, /15\.00×/);
+  assert.match(doneRowHtml, /中止/);
+});
+
 test("mbtkernel MountRouter and pure-JS runNodeHost execute --target js output with zero WebAssembly", async () => {
   const workFs = makeMemFs({
     "/_build/js/debug/build/cmd/main/main.js": `
@@ -171,6 +212,8 @@ test("docs/index.html and docs/mbtkernel.html wire wasm2moon mbtkernel card and 
   assert.match(indexHtml, /すべて \(10\)/);
 
   assert.match(mbtHtml, /src="\.\/mbtkernel\/app\.mjs"/);
+  assert.match(mbtHtml, /id="compare-bar-fill"/);
+  assert.match(mbtHtml, /id="btn-compare-cancel"/);
   assert.match(mbtHtml, /Mode B/);
   assert.match(mbtHtml, /Mode C/);
 

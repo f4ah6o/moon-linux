@@ -14,6 +14,12 @@
 import { installWasm2MoonRuntime, loadWasm2MoonKernel } from "../aot-host.mjs";
 import { buildTar, extractTarGzToMemoryFs, fetchBytesWithRetry, gunzip } from "./tar.mjs";
 import {
+  COMPARE_TASKS,
+  computeCompareProgress,
+  createCompareRows,
+  renderCompareTableRowsHtml,
+} from "./compare-ui.mjs";
+import {
   MountRouter,
   compileMooncModule,
   detectWasmGcSupport,
@@ -42,6 +48,8 @@ let mooncModule = null;
 let nativeMooncLoaded = false;
 let busy = false;
 let lastRunMooncStats = { ms: 0, count: 0 };
+let compareCancelRequested = false;
+let activeCompareStatusListener = null;
 const dirtyEditorFiles = new Set();
 
 // DOM refs
@@ -59,13 +67,32 @@ const elShellInput = document.getElementById("shell-input");
 const elCmdButtons = document.querySelectorAll("#cmd-buttons [data-cmd]");
 const elCompareBox = document.getElementById("compare-box");
 const elCompareMeta = document.getElementById("compare-meta");
+const elComparePhase = document.getElementById("compare-phase");
+const elCompareElapsed = document.getElementById("compare-elapsed");
+const elCompareBarFill = document.getElementById("compare-bar-fill");
+const elBtnCompareCancel = document.getElementById("btn-compare-cancel");
 const elCompareBody = document.getElementById("compare-body");
 const elBadgeWasmGc = document.getElementById("b-wasmgc");
 const elBadgeMode = document.getElementById("b-mode");
 
+const COMPARE_BTN_DEFAULT_LABEL = elBtnCompare.textContent;
+
+function yieldForPaint() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 function setStatus(text, isError = false) {
   elStatus.textContent = text;
   elStatus.style.color = isError ? "var(--red)" : "var(--green)";
+  if (activeCompareStatusListener && !isError) {
+    activeCompareStatusListener(text);
+  }
 }
 
 function appendTerm(text, cls = "") {
@@ -418,47 +445,136 @@ async function runGuestCommand(cmd, { mode = currentMode, clearBuild = false } =
 async function runLiveComparison() {
   if (!vm || busy) return;
   busy = true;
+  compareCancelRequested = false;
   setControlsEnabled(false);
+
+  const projectName = PROJECTS[currentProjectId].name;
+  const rows = createCompareRows(COMPARE_TASKS);
+  const tStart = performance.now();
+  let prepDone = false;
+
+  const setPhaseHtml = (text, showSpinner = true) => {
+    elComparePhase.innerHTML = showSpinner
+      ? `<span class="cmp-spinner" aria-hidden="true"></span><span></span>`
+      : `<span></span>`;
+    elComparePhase.lastElementChild.textContent = text;
+  };
+
+  const renderProgress = () => {
+    const now = performance.now();
+    const { completed, total, pct } = computeCompareProgress(rows, prepDone);
+    elCompareElapsed.textContent = `経過 ${((now - tStart) / 1000).toFixed(1)} s`;
+    elCompareBarFill.style.width = `${pct}%`;
+    elCompareBody.innerHTML = renderCompareTableRowsHtml(rows, now);
+    if (!prepDone) {
+      elCompareMeta.textContent = `${projectName} · 準備中...`;
+      elBtnCompare.textContent = "準備中...";
+    } else if (completed < total) {
+      elCompareMeta.textContent = `${projectName} · ${completed}/${total} 完了`;
+      elBtnCompare.textContent = `計測中 (${completed}/${total})...`;
+    }
+  };
+
   elCompareBox.hidden = false;
-  elCompareMeta.textContent = `${PROJECTS[currentProjectId].name} · 計測中...`;
-  elCompareBody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">Mode B と Mode C を順番に計測しています...</td></tr>`;
+  elCompareBarFill.classList.add("active");
+  elBtnCompareCancel.hidden = false;
+  elBtnCompareCancel.disabled = false;
+  setPhaseHtml("準備中: コンパイラを確認しています...", true);
+  renderProgress();
+  elCompareBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+  const ticker = setInterval(renderProgress, 250);
 
   try {
+    activeCompareStatusListener = (msg) => {
+      if (!prepDone) {
+        setPhaseHtml(`準備中: ${msg}`, true);
+      }
+    };
+
+    setPhaseHtml("準備中: Mode B 用 moonc.wasm (Wasm-GC) を確認中...", true);
+    await yieldForPaint();
     await ensureMooncWasmLoaded();
-    await ensureNativeMooncLoaded();
 
-    const tasks = [
-      { label: "moon build --target js (cold)", cmd: "moon build --target js", clear: true },
-      { label: "moon run cmd/main --target js", cmd: "moon run cmd/main --target js", clear: false },
-      { label: "moon test --target js (cold)", cmd: "moon test --target js", clear: true },
-    ];
-
-    const rows = [];
-    for (const task of tasks) {
-      const b = await runGuestCommand(task.cmd, { mode: "hybrid", clearBuild: task.clear });
-      const c = await runGuestCommand(task.cmd, { mode: "wasmless", clearBuild: task.clear });
-      rows.push({ ...task, b, c });
+    if (!compareCancelRequested) {
+      setPhaseHtml("準備中: Mode C 用 ゲスト aarch64 moonc を確認中...", true);
+      await yieldForPaint();
+      await ensureNativeMooncLoaded();
     }
 
-    elCompareMeta.textContent = `${PROJECTS[currentProjectId].name} · このブラウザで実測`;
-    elCompareBody.innerHTML = rows
-      .map((r) => {
-        const ratio = (r.c.wallMs / Math.max(1, r.b.wallMs)).toFixed(2);
-        const bText = `${r.b.wallMs} ms${r.b.exitCode !== 0 ? ` (exit ${r.b.exitCode})` : ""}`;
-        const cText = `${r.c.wallMs} ms${r.c.exitCode !== 0 ? ` (exit ${r.c.exitCode})` : ""}`;
-        return `<tr>
-          <td><code>${r.label}</code></td>
-          <td class="num">${bText}</td>
-          <td class="num">${cText}</td>
-          <td class="num"><strong>${ratio}×</strong></td>
-        </tr>`;
-      })
-      .join("");
+    activeCompareStatusListener = null;
+    prepDone = true;
+
+    const totalSteps = rows.length * 2;
+    let stepIndex = 0;
+
+    for (const row of rows) {
+      if (compareCancelRequested) break;
+
+      // Mode B
+      stepIndex += 1;
+      row.b.status = "running";
+      row.b.startedAt = performance.now();
+      setPhaseHtml(`ステップ ${stepIndex}/${totalSteps}: ${row.label} — Mode B (moonc.wasm)`, true);
+      renderProgress();
+      await yieldForPaint();
+
+      const b = await runGuestCommand(row.cmd, { mode: "hybrid", clearBuild: row.clear });
+      row.b = { status: "done", wallMs: b.wallMs, exitCode: b.exitCode, startedAt: null };
+      renderProgress();
+
+      if (compareCancelRequested) break;
+
+      // Mode C
+      stepIndex += 1;
+      row.c.status = "running";
+      row.c.startedAt = performance.now();
+      setPhaseHtml(
+        `ステップ ${stepIndex}/${totalSteps}: ${row.label} — Mode C (ゲスト内 aarch64 moonc 実行中)`,
+        true,
+      );
+      renderProgress();
+      await yieldForPaint();
+
+      const c = await runGuestCommand(row.cmd, { mode: "wasmless", clearBuild: row.clear });
+      row.c = { status: "done", wallMs: c.wallMs, exitCode: c.exitCode, startedAt: null };
+      renderProgress();
+    }
+
+    const totalSec = ((performance.now() - tStart) / 1000).toFixed(1);
+    if (compareCancelRequested) {
+      for (const row of rows) {
+        if (row.b.status === "pending") row.b.status = "cancelled";
+        if (row.c.status === "pending") row.c.status = "cancelled";
+      }
+      const { completed, total, pct } = computeCompareProgress(rows, true);
+      elCompareMeta.textContent = `${projectName} · 中止 (${completed}/${total} 計測済み)`;
+      elCompareBarFill.style.width = `${pct}%`;
+      elCompareElapsed.textContent = `合計 ${totalSec} s`;
+      setPhaseHtml(`中止しました（${completed}/${total} ステップ計測済み · 合計 ${totalSec} s）`, false);
+      elCompareBody.innerHTML = renderCompareTableRowsHtml(rows, performance.now());
+    } else {
+      elCompareMeta.textContent = `${projectName} · このブラウザで実測`;
+      elCompareBarFill.style.width = "100%";
+      elCompareElapsed.textContent = `合計 ${totalSec} s`;
+      setPhaseHtml(`完了（${totalSteps}/${totalSteps} ステップ計測完了 · 合計 ${totalSec} s）`, false);
+      elCompareBody.innerHTML = renderCompareTableRowsHtml(rows, performance.now());
+    }
   } catch (err) {
+    for (const row of rows) {
+      if (row.b.status === "running") row.b.status = "error";
+      if (row.c.status === "running") row.c.status = "error";
+    }
     elCompareMeta.textContent = "比較エラー";
-    elCompareBody.innerHTML = `<tr><td colspan="4" style="color:var(--red);">${err?.message || err}</td></tr>`;
+    setPhaseHtml(`エラー: ${err?.message || err}`, false);
+    elCompareBody.innerHTML = renderCompareTableRowsHtml(rows, performance.now());
     appendTerm(`Comparison error: ${err?.message || err}\n`, "err-line");
   } finally {
+    clearInterval(ticker);
+    activeCompareStatusListener = null;
+    elCompareBarFill.classList.remove("active");
+    elBtnCompareCancel.hidden = true;
+    elBtnCompare.textContent = COMPARE_BTN_DEFAULT_LABEL;
     busy = false;
     setControlsEnabled(true);
   }
@@ -467,6 +583,12 @@ async function runLiveComparison() {
 // Event bindings
 elBtnBoot.addEventListener("click", bootKernel);
 elBtnCompare.addEventListener("click", runLiveComparison);
+elBtnCompareCancel.addEventListener("click", () => {
+  if (!busy || compareCancelRequested) return;
+  compareCancelRequested = true;
+  elBtnCompareCancel.disabled = true;
+  elComparePhase.innerHTML = `<span class="cmp-spinner" aria-hidden="true"></span><span>現在のステップ完了後に中止します...</span>`;
+});
 elBtnClear.addEventListener("click", () => {
   elTerminal.textContent = "";
 });
