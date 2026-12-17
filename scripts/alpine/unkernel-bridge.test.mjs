@@ -8,12 +8,14 @@ import { runExplorerPreset } from "../../docs/explorer-preset.mjs";
 import { binTop, processes } from "../../docs/explorer-queries.mjs";
 
 function useNodeAdapter(t) {
-  // Only swap the platform adapter: the kernel, 9P filesystem, vsock command
-  // protocol and MoonBit engine all run, without a browser or guest network.
+  // Only swap the platform adapter to the staged (wasm2moon-bound) Node entry:
+  // the kernel, 9P filesystem, vsock command protocol and MoonBit engine all run
+  // without a browser, guest network, or native WebAssembly API.
   const web = new URL("../../docs/vendor/unkernel/dist/web.mjs", import.meta.url).href;
+  const node = new URL("../../docs/vendor/unkernel/dist/node.mjs", import.meta.url).href;
   const hooks = registerHooks({ resolve(specifier, context, next) {
     return specifier === web
-      ? { url: import.meta.resolve("unkernel/node"), shortCircuit: true }
+      ? { url: node, shortCircuit: true }
       : next(specifier, context);
   } });
   t.after(() => hooks.deregister());
