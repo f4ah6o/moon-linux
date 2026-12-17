@@ -482,8 +482,14 @@ function wasm2moonKernelPlugin(): Plugin {
 \t\t\thandler(code, moduleId) {
 \t\t\t\tconst cleanId = moduleId.split("?")[0].replaceAll("\\\\", "/");
 \t\t\t\tlet rewritten = code;
+\t\t\t\tconst upstreamJsDir = \`\${path.resolve(import.meta.dirname, "../js").replaceAll("\\\\", "/")}/\`;
+\t\t\t\tconst webSrcDir = \`\${path.resolve(import.meta.dirname, "src").replaceAll("\\\\", "/")}/\`;
 \t\t\t\tconst isUnkernelOrWland =
-\t\t\t\t\t(cleanId.includes("/unkernel/") || cleanId.includes("/wland/") || cleanId.includes("/packages/unkernel/")) &&
+\t\t\t\t\t(cleanId.startsWith(upstreamJsDir) ||
+\t\t\t\t\t\tcleanId.startsWith(webSrcDir) ||
+\t\t\t\t\t\tcleanId.includes("/unkernel/") ||
+\t\t\t\t\t\tcleanId.includes("/wland/") ||
+\t\t\t\t\t\tcleanId.includes("/packages/unkernel/")) &&
 \t\t\t\t\t!cleanId.endsWith("/aot-host.mjs") &&
 \t\t\t\t\t!cleanId.endsWith(".d.ts") &&
 \t\t\t\t\t!cleanId.endsWith(".d.mts");
@@ -683,6 +689,18 @@ export async function buildUnkernelDesktop() {
     const wasmFiles = await findWasmFiles(outDir);
     if (wasmFiles.length > 0) {
       throw new Error(`[build-unkernel-desktop] Expected zero .wasm files in ${outDir}, found: ${wasmFiles.join(", ")}`);
+    }
+    const assetsDir = path.join(outDir, "assets");
+    if (await fileExists(assetsDir)) {
+      const assetFiles = (await readdir(assetsDir)).filter((f) => f.endsWith(".js"));
+      for (const file of assetFiles) {
+        const js = await readFile(path.join(assetsDir, file), "utf8");
+        if (/WebAssembly\.Module\.(imports|exports|customSections)\(/.test(js)) {
+          throw new Error(
+            `[build-unkernel-desktop] Unbound global WebAssembly.Module.* call remained in ${file} (wasm2moon host API transform missed upstream source)`,
+          );
+        }
+      }
     }
     console.log(`[build-unkernel-desktop] Staged wasm2moon-backed unkernel desktop (${distros.join(", ")}, 0 .wasm files)`);
   } finally {
