@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { buildTar, parseTar } from "../../docs/mbtkernel/tar.mjs";
+import { MountRouter, normalizePath, runNodeHost } from "../../docs/mbtkernel/moonc-host.mjs";
+import { PROJECTS } from "../../docs/mbtkernel/projects.mjs";
+
+function makeMemFs(initial = {}) {
+  const files = new Map();
+  for (const [k, v] of Object.entries(initial)) {
+    const p = k.startsWith("/") ? k : "/" + k;
+    files.set(p, typeof v === "string" ? new TextEncoder().encode(v) : v);
+  }
+  return {
+    exists: (p) => files.has(p),
+    stat: (p) => (files.has(p) ? { type: "file", size: files.get(p).length, mode: 0o644 } : null),
+    readFile: (p) => files.get(p),
+    writeFile: (p, data) => files.set(p, typeof data === "string" ? new TextEncoder().encode(data) : data),
+  };
+}
+
+test("mbtkernel tar buildTar / parseTar round-trips nested paths with zero WebAssembly", () => {
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, "WebAssembly");
+  Object.defineProperty(globalThis, "WebAssembly", {
+    configurable: true,
+    get() {
+      throw new Error("globalThis.WebAssembly must not be accessed");
+    },
+  });
+  try {
+    const tar = buildTar([
+      { path: "work/moon.mod", data: 'name = "demo/hello"\n' },
+      { path: "work/cmd/main/main.mbt", data: "fn main { println(42) }\n", mode: 0o644 },
+    ]);
+    const entries = parseTar(tar);
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].path, "work/moon.mod");
+    assert.equal(new TextDecoder().decode(entries[0].data), 'name = "demo/hello"\n');
+    assert.equal(entries[1].path, "work/cmd/main/main.mbt");
+    assert.equal(new TextDecoder().decode(entries[1].data), "fn main { println(42) }\n");
+  } finally {
+    if (origDesc) Object.defineProperty(globalThis, "WebAssembly", origDesc);
+  }
+});
+
+test("mbtkernel MountRouter and pure-JS runNodeHost execute --target js output with zero WebAssembly", async () => {
+  const workFs = makeMemFs({
+    "/_build/js/debug/build/cmd/main/main.js": `
+export const answer = 42;
+console.log("Hello from pure JS:", answer);
+process.stdout.write("argv=" + process.argv[2] + "\\n");
+`,
+  });
+  const router = new MountRouter({ "/work": workFs });
+  assert.equal(normalizePath("./a/../b.js", "/work"), "/work/b.js");
+
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, "WebAssembly");
+  Object.defineProperty(globalThis, "WebAssembly", {
+    configurable: true,
+    get() {
+      throw new Error("Mode C must not access globalThis.WebAssembly");
+    },
+  });
+  try {
+    const ver = await runNodeHost({ args: ["--version"], cwd: "/work", router });
+    assert.equal(ver.exitCode, 0);
+    assert.match(ver.stdout, /^v\d+\./);
+
+    const run = await runNodeHost({
+      args: ["--enable-source-maps", "_build/js/debug/build/cmd/main/main.js", "ok"],
+      cwd: "/work",
+      router,
+    });
+    assert.equal(run.exitCode, 0);
+    assert.equal(run.stderr, "");
+    assert.equal(run.stdout, "Hello from pure JS: 42\nargv=ok\n");
+  } finally {
+    if (origDesc) Object.defineProperty(globalThis, "WebAssembly", origDesc);
+  }
+});
+
+test("docs/index.html and docs/mbtkernel.html wire wasm2moon mbtkernel card and 3-layer comparison without copying upstream assets", async () => {
+  const indexHtml = await readFile(new URL("../../docs/index.html", import.meta.url), "utf8");
+  const mbtHtml = await readFile(new URL("../../docs/mbtkernel.html", import.meta.url), "utf8");
+  const appJs = await readFile(new URL("../../docs/mbtkernel/app.mjs", import.meta.url), "utf8");
+
+  assert.match(indexHtml, /href="\.\/mbtkernel\.html"/);
+  assert.match(indexHtml, /https:\/\/github\.com\/bobzhang\/mbtkernel/);
+  assert.match(indexHtml, /https:\/\/bobzhang\.github\.io\/mbtkernel\//);
+  assert.match(indexHtml, /3 層 unwasm 比較/);
+  assert.match(indexHtml, /すべて \(10\)/);
+
+  assert.match(mbtHtml, /src="\.\/mbtkernel\/app\.mjs"/);
+  assert.match(mbtHtml, /Mode B/);
+  assert.match(mbtHtml, /Mode C/);
+
+  assert.match(appJs, /https:\/\/bobzhang\.github\.io\/mbtkernel\/assets\//);
+  assert.match(appJs, /loadWasm2MoonKernel/);
+  assert.match(appJs, /worker:\s*false/);
+  assert.match(appJs, /jit:\s*false/);
+
+  assert.ok(PROJECTS.hello.files["cmd/main/main.mbt"]);
+  assert.ok(PROJECTS.exprlang.files["cmd/main/main.mbt"]);
+});
