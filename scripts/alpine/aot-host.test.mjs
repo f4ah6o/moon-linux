@@ -32,6 +32,13 @@ import {
   selectBestDiskBackend,
   installWasm2MoonRuntime,
   createWasm2MoonModule,
+  getWasm2MoonHostApi,
+  instantiateWasm2MoonModule,
+  Wasm2MoonMemory,
+  Wasm2MoonGlobal,
+  Wasm2MoonModule,
+  Wasm2MoonSuspending,
+  wasm2MoonPromising,
 } from "../../docs/aot-host.mjs";
 
 function writeReq(mem, reqPtr, { devIdx, op, sector, nbytes, segments = [] }) {
@@ -329,54 +336,90 @@ test("createVsockHost streams moon-crc32 (1001), moon-info (1002), moon-rle (100
   assert.equal(typeof host.hostBindings.unkernel_wasm_driver_vsock_recv, "function");
 });
 
-test("installWasm2MoonRuntime + createWasm2MoonModule instantiate async Split-ESM without JSPI while preserving real Wasm", async () => {
-  installWasm2MoonRuntime();
+test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAssembly access while leaving native WebAssembly untouched", async () => {
+  const hostApi = installWasm2MoonRuntime();
+  assert.equal(hostApi, getWasm2MoonHostApi());
 
-  const customBytes = new TextEncoder().encode("console=ttyS0");
-  const mod = createWasm2MoonModule({
-    splitIndex: {
-      EXPORTS: { _start: ["fn_sig_0", 0] },
-      GLOBAL_EXPORTS: {},
-      createRuntime({ memory, host }) {
-        return {
-          memory,
-          host,
-          fn_sig_0: [
-            async (rt) => {
-              return await rt.host.unkernel_wasm_switch_to(rt, 20, 22);
-            },
-          ],
-        };
-      },
-      async initRuntime(rt) {
-        return rt;
-      },
+  // Temporarily trap globalThis.WebAssembly to prove zero WebAssembly API access
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, "WebAssembly");
+  Object.defineProperty(globalThis, "WebAssembly", {
+    configurable: true,
+    get() {
+      throw new Error("globalThis.WebAssembly must not be accessed in Wasm-less unkernel path");
     },
-    customSections: { "unkernel.cmdline": customBytes },
-    dataBin: new Uint8Array([1, 2, 3, 4]),
   });
 
-  // Custom sections & module reflection work via shimmed WebAssembly.Module.*
-  const sections = WebAssembly.Module.customSections(mod, "unkernel.cmdline");
-  assert.equal(sections.length, 1);
-  assert.equal(new TextDecoder().decode(new Uint8Array(sections[0])), "console=ttyS0");
-  assert.ok(WebAssembly.Module.imports(mod).some((i) => i.module === "env" && i.name === "memory"));
-  assert.ok(WebAssembly.Module.exports(mod).some((e) => e.name === "_start" && e.kind === "function"));
+  try {
+    const customBytes = new TextEncoder().encode("console=ttyS0");
+    const mod = createWasm2MoonModule({
+      splitIndex: {
+        EXPORTS: { _start: ["fn_sig_0", 0] },
+        GLOBAL_EXPORTS: { wasm_host_irqs: "g_irq" },
+        createRuntime({ memory, host }) {
+          return {
+            memory,
+            host,
+            g_irq: 1024,
+            fn_sig_0: [
+              async (rt) => {
+                return await rt.host.unkernel_wasm_switch_to(rt, 20, 22);
+              },
+            ],
+          };
+        },
+        async initRuntime(rt) {
+          return rt;
+        },
+      },
+      customSections: { "unkernel.cmdline": customBytes },
+      dataBin: new Uint8Array([1, 2, 3, 4]),
+    });
 
-  // Async suspending import + promising export work without native JSPI
-  const suspendingFn = new WebAssembly.Suspending(async (a, b) => {
-    await new Promise((r) => setTimeout(r, 5));
-    return a + b;
-  });
-  const mem = new WebAssembly.Memory({ initial: 1 });
-  const inst = await WebAssembly.instantiate(mod, {
-    env: { memory: mem },
-    unkernel: { wasm_switch_to: suspendingFn },
-  });
-  const start = WebAssembly.promising(inst.exports._start);
-  assert.equal(await start(), 42);
+    assert.ok(mod instanceof hostApi.Module);
+    assert.ok(mod instanceof Wasm2MoonModule);
 
-  // Real WebAssembly.Module continues to work unmodified
+    const sections = hostApi.Module.customSections(mod, "unkernel.cmdline");
+    assert.equal(sections.length, 1);
+    assert.equal(new TextDecoder().decode(new Uint8Array(sections[0])), "console=ttyS0");
+    assert.ok(hostApi.Module.imports(mod).some((i) => i.module === "env" && i.name === "memory"));
+    assert.ok(hostApi.Module.exports(mod).some((e) => e.name === "_start" && e.kind === "function"));
+    assert.ok(hostApi.Module.exports(mod).some((e) => e.name === "wasm_host_irqs" && e.kind === "global"));
+
+    // Async suspending import + promising export + pure-JS Memory + Global work with zero WebAssembly
+    const suspendingFn = new hostApi.Suspending(async (a, b) => {
+      await new Promise((r) => setTimeout(r, 5));
+      return a + b;
+    });
+    assert.ok(suspendingFn instanceof Wasm2MoonSuspending);
+
+    const mem = new hostApi.Memory({ initial: 1, maximum: 2 });
+    assert.ok(mem instanceof Wasm2MoonMemory);
+    assert.equal(mem.buffer.byteLength, 65536);
+    assert.equal(mem.grow(1), 1);
+    assert.equal(mem.buffer.byteLength, 131072);
+
+    const inst = await hostApi.instantiate(mod, {
+      env: { memory: mem },
+      unkernel: { wasm_switch_to: suspendingFn },
+    });
+    assert.ok(inst.exports.wasm_host_irqs instanceof hostApi.Global);
+    assert.ok(inst.exports.wasm_host_irqs instanceof Wasm2MoonGlobal);
+    assert.equal(inst.exports.wasm_host_irqs.value, 1024);
+
+    const start = hostApi.promising(inst.exports._start);
+    assert.equal(await start(), 42);
+
+    // Inline Wasm probes (e.g. unkernel SIMD/JIT) fail cleanly without touching globalThis.WebAssembly
+    assert.equal(hostApi.validate(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])), false);
+    assert.throws(() => new hostApi.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])), TypeError);
+    assert.throws(() => new hostApi.Instance(mod, {}), hostApi.RuntimeError);
+  } finally {
+    if (origDesc) {
+      Object.defineProperty(globalThis, "WebAssembly", origDesc);
+    }
+  }
+
+  // Real WebAssembly.Module continues to work completely untouched (no monkey-patching!)
   const tinyWasm = new Uint8Array([
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
     0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,
@@ -391,7 +434,7 @@ test("installWasm2MoonRuntime + createWasm2MoonModule instantiate async Split-ES
 });
 
 test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wbg, virgl)", async () => {
-  installWasm2MoonRuntime();
+  const hostApi = installWasm2MoonRuntime();
 
   const calls = [];
   const mod = createWasm2MoonModule({
@@ -419,11 +462,11 @@ test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wb
     },
   });
 
-  const reflectedImports = WebAssembly.Module.imports(mod);
+  const reflectedImports = hostApi.Module.imports(mod);
   assert.ok(reflectedImports.some((i) => i.module === "wbg" && i.name === "__wbg_submit_gpu"));
   assert.ok(reflectedImports.some((i) => i.module === "virgl_host" && i.name === "gl_tex_sub_image_2d"));
 
-  const inst = await WebAssembly.instantiate(mod, {
+  const inst = await instantiateWasm2MoonModule(mod, {
     wbg: {
       __wbg_submit_gpu(cmdId) {
         calls.push(["wbg", cmdId]);
@@ -448,7 +491,7 @@ test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wb
 test("SMP SharedArrayBuffer instantiation preserves live memory when initData=false and copyFromGuestMemory returns non-shared ArrayBuffer", async () => {
   installWasm2MoonRuntime();
 
-  const sharedMem = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+  const sharedMem = new Wasm2MoonMemory({ initial: 1, maximum: 2, shared: true });
   assert.ok(sharedMem.buffer instanceof SharedArrayBuffer);
 
   const sharedI32 = new Int32Array(sharedMem.buffer);
@@ -483,7 +526,7 @@ test("SMP SharedArrayBuffer instantiation preserves live memory when initData=fa
     },
   });
 
-  const secondaryInst = await WebAssembly.instantiate(secondaryMod, {
+  const secondaryInst = await instantiateWasm2MoonModule(secondaryMod, {
     env: { memory: sharedMem },
   });
   assert.equal(receivedInitData, false);
@@ -501,7 +544,7 @@ test("SMP SharedArrayBuffer instantiation preserves live memory when initData=fa
   assert.equal(new DataView(uploadBytes.buffer).getInt32(0, true), 0x1234567a);
 });
 
-test("createWasm2MoonKernelDescriptor and instantiateWasm2MoonKernel support structured-cloneable SMP worker bootstrap", async () => {
+test("createWasm2MoonKernelDescriptor and instantiateWasm2MoonKernel support structured-cloneable SMP worker bootstrap without WebAssembly", async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "moon-linux-smp-"));
   try {
     await fs.writeFile(path.join(tmpDir, "data.bin"), new Uint8Array([9, 8, 7, 6]));
@@ -534,7 +577,7 @@ export function createRuntime({ memory, host, dataBin, initData = true }) {
       initData: false,
     });
 
-    const sharedMem = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+    const sharedMem = new Wasm2MoonMemory({ initial: 1, maximum: 2, shared: true });
     new Uint8Array(sharedMem.buffer)[0] = 40;
 
     const inst = await instantiateWasm2MoonKernel(cloned, {
@@ -550,7 +593,7 @@ export function createRuntime({ memory, host, dataBin, initData = true }) {
   }
 });
 
-test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with WebAssembly.promising", async () => {
+test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with wasm2MoonPromising", async () => {
   installWasm2MoonRuntime();
   const mod = createWasm2MoonModule({
     splitIndex: {
@@ -574,13 +617,13 @@ test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with WebAssemb
       },
     },
   });
-  const inst = await WebAssembly.instantiate(mod, {});
+  const inst = await instantiateWasm2MoonModule(mod, {});
   const syncVal = inst.exports.sync_fn(21);
   assert.equal(syncVal instanceof Promise, false);
   assert.equal(syncVal, 42);
 
-  // Wrapping sync wasm2moon export with WebAssembly.promising must not throw TypeError
-  const promisedSync = WebAssembly.promising(inst.exports.sync_fn);
+  // Wrapping sync wasm2moon export with wasm2MoonPromising must return a Promise
+  const promisedSync = wasm2MoonPromising(inst.exports.sync_fn);
   assert.equal(await promisedSync(21), 42);
 
   // Async export returns Promise

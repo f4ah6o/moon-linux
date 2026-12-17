@@ -11,7 +11,7 @@ import {
 } from "../../docs/sidebyside/browsers.mjs";
 import { checkHash, nix32Decode, parseListing, parseNar } from "../../docs/sidebyside/nar.mjs";
 import { decodeFrames, encodeFrame } from "../../docs/sidebyside/ws.mjs";
-import { createWasm2MoonModule } from "../../docs/aot-host.mjs";
+import { createWasm2MoonModule, instantiateWasm2MoonModule } from "../../docs/aot-host.mjs";
 
 function narStr(s) {
   const bytes = typeof s === "string" ? new TextEncoder().encode(s) : s;
@@ -146,7 +146,7 @@ test("aot-host supports synchronous wasm2moon Split-ESM modules with env_* impor
   };
 
   const mod = createWasm2MoonModule({ splitIndex });
-  const { exports } = await WebAssembly.instantiate(mod, {
+  const { exports } = await instantiateWasm2MoonModule(mod, {
     env: {
       js_notify(x) {
         calledWith = x;

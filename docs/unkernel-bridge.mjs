@@ -218,7 +218,7 @@ async function startKernel({
     ...extraCommands,
   };
 
-  const opts = { kernel, memoryMiB, shm: true, commands };
+  const opts = { kernel, memoryMiB, shm: true, worker: false, jit: false, commands };
   if (net) opts.net = net;
   const dropFs = enableDropMount ? new sdk.MemoryFs(initialDropFiles || {}) : null;
   if (dropFs) {
