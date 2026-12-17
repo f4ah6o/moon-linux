@@ -36,6 +36,8 @@
     }
     .matrix-table td.num, .matrix-table th.num { text-align: right; font-family: var(--mono); }
     .matrix-table tr.active-row { background: rgba(52, 211, 153, 0.06); }
+    .matrix-table tr.running-row { background: rgba(56, 189, 248, 0.09); }
+    .matrix-table tr.done-row { background: rgba(52, 211, 153, 0.05); }
 
     .select-ctrl {
       background: #0a101b;
@@ -128,6 +130,91 @@
       border-radius: 12px;
       padding: 0.95rem 1.1rem;
     }
+    .compare-progress {
+      margin-bottom: 0.75rem;
+      padding: 0.65rem 0.8rem;
+      background: #0a101b;
+      border: 1px solid #1b283d;
+      border-radius: 8px;
+    }
+    .compare-progress-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.45rem;
+      font-size: 0.8rem;
+    }
+    .compare-phase {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      color: var(--text);
+      font-weight: 600;
+    }
+    .compare-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .compare-bar-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: #162135;
+      overflow: hidden;
+    }
+    .compare-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--purple), var(--blue), var(--green));
+      background-size: 200% 100%;
+      transition: width 0.25s ease;
+    }
+    .compare-bar-fill.active {
+      animation: cmp-shimmer 1.6s linear infinite;
+    }
+    @keyframes cmp-shimmer {
+      0% { background-position: 100% 0; }
+      100% { background-position: -100% 0; }
+    }
+    .cmp-spinner {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2px solid rgba(56, 189, 248, 0.28);
+      border-top-color: var(--blue);
+      animation: cmp-spin 0.75s linear infinite;
+      vertical-align: -1px;
+    }
+    @keyframes cmp-spin {
+      to { transform: rotate(360deg); }
+    }
+    .cmp-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      color: var(--blue);
+      font-weight: 600;
+    }
+    .cmp-done { color: var(--text); font-weight: 600; }
+    .cmp-ratio {
+      display: inline-block;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      background: #0a241b;
+      border: 1px solid #1f5c46;
+      color: var(--green);
+      font-weight: 700;
+    }
+    .cmp-muted { color: var(--muted); }
+    .cmp-err { color: var(--red); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -245,6 +332,18 @@
       <div class="top-bar" style="margin-bottom:0.6rem;">
         <h2 style="margin:0;font-size:0.95rem;">ライブ実測比較：Mode B（カーネルだけ unwasm）vs Mode C（完全 Wasm ゼロ）</h2>
         <span class="badge blue" id="compare-meta"></span>
+      </div>
+      <div class="compare-progress" id="compare-progress">
+        <div class="compare-progress-row">
+          <span class="compare-phase" id="compare-phase"></span>
+          <span class="compare-controls">
+            <span id="compare-elapsed"></span>
+            <button class="btn ghost" id="btn-compare-cancel" type="button" style="padding:0.18rem 0.55rem;font-size:0.74rem;" hidden>中止</button>
+          </span>
+        </div>
+        <div class="compare-bar-track">
+          <div class="compare-bar-fill" id="compare-bar-fill"></div>
+        </div>
       </div>
       <table class="matrix-table">
         <thead>
