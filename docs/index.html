@@ -141,6 +141,21 @@
     }
     .arch-box strong { display: block; margin-bottom: 0.2rem; color: var(--text); }
     .arch-box span { color: var(--muted); font-size: 0.78rem; }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.81rem;
+      margin-top: 0.4rem;
+    }
+    .compare-table th, .compare-table td {
+      text-align: left;
+      padding: 0.48rem 0.65rem;
+      border-bottom: 1px solid #1b283d;
+      vertical-align: top;
+    }
+    .compare-table th { color: var(--muted); font-weight: 700; white-space: nowrap; }
+    .compare-table tr.hl { background: rgba(52, 211, 153, 0.06); }
   </style>
 </head>
 <body>
@@ -173,11 +188,11 @@
 
   <main>
     <div class="filters" id="filters">
-      <button class="chip active" data-filter="all">すべて (9)</button>
+      <button class="chip active" data-filter="all">すべて (10)</button>
       <button class="chip" data-filter="sql">SQL × Linux (6)</button>
-      <button class="chip" data-filter="bench">ベンチマーク (1)</button>
-      <button class="chip" data-filter="tool">実用ツール (5)</button>
-      <button class="chip" data-filter="core">コアコンソール / AOT (2)</button>
+      <button class="chip" data-filter="bench">ベンチマーク (2)</button>
+      <button class="chip" data-filter="tool">実用ツール (6)</button>
+      <button class="chip" data-filter="core">コアコンソール / AOT (3)</button>
       <button class="chip" data-filter="desktop">デスクトップ (1)</button>
     </div>
 
@@ -193,6 +208,19 @@
         <div class="card-footer">
           <span class="card-meta">3+ Browsers · <a href="./THIRD_PARTY_NOTICES.md" style="color:var(--muted);">Notices</a></span>
           <a class="btn primary" href="./sidebyside.html">Side by Side を開く →</a>
+        </div>
+      </article>
+      <article class="card" data-cats="bench tool core">
+        <div class="card-top">
+          <span class="card-icon">🌙</span>
+          <div class="card-tags"><span class="tag linux">Kernel Zero Wasm</span><span class="tag wasm">Mode B / C 比較</span><span class="tag sql">MoonBit CLI</span></div>
+        </div>
+        <h2>mbtkernel on wasm2moon unkernel — 3 層 unwasm 比較</h2>
+        <p><a href="https://github.com/bobzhang/mbtkernel" target="_blank" rel="noopener" style="color:var(--blue);">bobzhang/mbtkernel</a> のゼロディストロ Linux ＋ 未改変 Rust <code>moon</code> CLI を <code>wasm2moon</code> Split-ESM カーネル上で起動。カーネルだけ unwasm（Mode B: ホスト <code>moonc.wasm</code>、JSPI 不要）と完全 Wasm ゼロ（Mode C: ゲスト aarch64 <code>moonc</code> + <code>--target js</code>）をその場で実測比較できます。</p>
+        <div class="card-snippet">wasm2moon Linux + Rust moon → Mode B (moonc.wasm) vs Mode C (完全 Wasm ゼロ)</div>
+        <div class="card-footer">
+          <span class="card-meta"><a href="https://bobzhang.github.io/mbtkernel/" target="_blank" rel="noopener" style="color:var(--muted);">本家 Demo ↗</a> · <a href="https://github.com/bobzhang/mbtkernel" target="_blank" rel="noopener" style="color:var(--muted);">GitHub ↗</a></span>
+          <a class="btn primary" href="./mbtkernel.html">wasm2moon 版を開く →</a>
         </div>
       </article>
       <article class="card" data-cats="sql tool">
@@ -362,6 +390,50 @@
           <strong>🦆 Pure MoonBit duckdb.mbt/engine</strong>
           <span>FFI ゼロの Pure MoonBit SQL エンジン。通常デモは <code>--target js</code>（Pure JS）のみで動作し、<code>bench.html</code> では比較用に <code>--target wasm</code> も実測可能。</span>
         </div>
+      </div>
+    </section>
+
+    <section class="arch-strip">
+      <h3>3 層 unwasm 比較（mbtkernel × wasm2moon：フル Wasm / JSPI レス / 完全 Wasm ゼロ）</h3>
+      <div style="overflow-x:auto;">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>構成</th>
+              <th>Linux カーネル</th>
+              <th><code>moonc</code> コンパイラ</th>
+              <th>テスト / 実行</th>
+              <th>WebAssembly API 依存</th>
+              <th>リンク</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>A. フル Wasm（本家 mbtkernel）</strong></td>
+              <td><code>unkernel.wasm</code> (JSPI + JIT)</td>
+              <td>ホスト <code>moonc.wasm</code> (Wasm-GC)</td>
+              <td><code>--target wasm-gc</code> / <code>js</code></td>
+              <td>JSPI + Wasm-GC 必須</td>
+              <td><a href="https://bobzhang.github.io/mbtkernel/" target="_blank" rel="noopener">本家 Demo ↗</a></td>
+            </tr>
+            <tr class="hl">
+              <td><strong>B. カーネルだけ unwasm</strong></td>
+              <td><code>wasm2moon unkernel</code> (Split-ESM JS)</td>
+              <td>ホスト <code>moonc.wasm</code> (Wasm-GC)</td>
+              <td><code>--target js</code> / <code>wasm-gc</code></td>
+              <td>コンパイラのみ（<strong>JSPI 不要</strong>）</td>
+              <td><a href="./mbtkernel.html">ライブ計測 →</a></td>
+            </tr>
+            <tr class="hl">
+              <td><strong>C. 完全 Wasm ゼロ</strong></td>
+              <td><code>wasm2moon unkernel</code> (Split-ESM JS)</td>
+              <td>ゲスト内 aarch64 <code>moonc</code></td>
+              <td><code>--target js</code>（純 JS ホスト <code>node</code>）</td>
+              <td><strong>ゼロ</strong>（<code>WebAssembly</code> 不使用）</td>
+              <td><a href="./mbtkernel.html">ライブ計測 →</a></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
   </main>

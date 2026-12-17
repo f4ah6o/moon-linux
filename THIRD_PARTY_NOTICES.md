@@ -152,3 +152,13 @@ SOFTWARE.
 ## 7. Runtime-Fetched Browser Packages (`cache.nixos.org`)
 
 The Side by Side demo does **not** redistribute Firefox, Chromium, Epiphany, NetSurf, DejaVu Fonts, or CA certificate binaries in this repository. When a user launches a browser pane, the user's browser fetches signed nixpkgs NAR archives directly from `https://cache.nixos.org/` and verifies their SHA-256 hashes against `docs/vendor/closures/*.json` (staged and SHA-256 verified at build time from `michidk/sidebyside@7a10909`). Each upstream package remains subject to its respective open-source license (e.g., Firefox: MPL-2.0; Chromium: BSD-3-Clause; Epiphany / WebKitGTK: GPL / LGPL; NetSurf: GPL-2.0; DejaVu Fonts: Bitstream Vera / Arev permissive license).
+
+---
+
+## 8. mbtkernel (`bobzhang/mbtkernel`)
+
+- **Upstream**: <https://github.com/bobzhang/mbtkernel>
+- **Live Demo**: <https://bobzhang.github.io/mbtkernel/>
+- **Usage in `moon-linux`**:
+  - `docs/mbtkernel.html` and `docs/mbtkernel/` adapt the `mbtkernel` zero-distro Linux + Rust `moon` CLI workflow (including the `moonc.wasm` host bridge and `tar -xf - -C /` write-back protocol) to run on `moon-linux`'s Wasm-less `wasm2moon` Split-ESM Linux kernel (Mode B: kernel unwasm + host `moonc.wasm`; Mode C: 100% Wasm-less guest aarch64 `moonc` + pure-JS host `node` runner for `--target js`).
+  - `moon-linux` does **not** redistribute `mbtkernel`'s binary assets (`runtime-base.tar.gz`, `core-bundle.tar.gz`, `moonc.wasm`, `moonc-aarch64.gz`); when a user launches the demo, the browser fetches those assets directly on demand from `https://bobzhang.github.io/mbtkernel/assets/`.

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>mbtkernel on wasm2moon unkernel — 3 層 unwasm 比較</title>
+  <link rel="stylesheet" href="./demos-common.css" />
+  <style>
+    .matrix-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.95rem 1.1rem;
+      margin-bottom: 1rem;
+      overflow-x: auto;
+    }
+    .matrix-card h2 {
+      margin: 0 0 0.55rem;
+      font-size: 0.94rem;
+    }
+    .matrix-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .matrix-table th, .matrix-table td {
+      text-align: left;
+      padding: 0.45rem 0.6rem;
+      border-bottom: 1px solid #1b283d;
+      vertical-align: top;
+    }
+    .matrix-table th {
+      color: var(--muted);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .matrix-table td.num, .matrix-table th.num { text-align: right; font-family: var(--mono); }
+    .matrix-table tr.active-row { background: rgba(52, 211, 153, 0.06); }
+
+    .select-ctrl {
+      background: #0a101b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.7rem;
+      font-size: 0.82rem;
+      font-family: var(--sans);
+    }
+
+    .file-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      background: #0a101b;
+    }
+    .file-tab {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 0.25rem 0.55rem;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+    .file-tab.active {
+      background: #132238;
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    .editor-area {
+      width: 100%;
+      min-height: 320px;
+      background: #060a12;
+      color: #dbeafe;
+      border: none;
+      padding: 0.85rem;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+    }
+
+    .term-out {
+      min-height: 290px;
+      max-height: 430px;
+      overflow-y: auto;
+      background: #05080f;
+      color: #e2e8f0;
+      padding: 0.8rem;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.48;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .cmd-line { color: var(--blue); font-weight: 700; }
+    .meta-line { color: var(--green); }
+    .dim-line { color: var(--muted); }
+    .err-line { color: var(--red); }
+
+    .shell-bar {
+      display: flex;
+      gap: 0.45rem;
+      padding: 0.65rem 0.8rem;
+      border-top: 1px solid var(--border);
+      background: #0a101b;
+    }
+    .shell-bar input {
+      flex: 1;
+      background: #05080f;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0.42rem 0.65rem;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+
+    .compare-panel {
+      margin-top: 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.95rem 1.1rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="nav-back" href="./index.html">← Demo Catalog へ戻る</a>
+      <div class="top-bar">
+        <div>
+          <h1>mbtkernel on wasm2moon unkernel — 3 層 unwasm 比較</h1>
+          <p class="sub">
+            <a href="https://github.com/bobzhang/mbtkernel" target="_blank" rel="noopener">bobzhang/mbtkernel</a> のゼロディストロ Linux ＋ 未改変 Rust <code>moon</code> CLI ワークフローを、<code>wasm2moon</code> で unwasm 済みの Split-ESM Linux カーネル（Wasm API ゼロ・JSPI 不要）上で実行します。カーネルだけ unwasm（Mode B）と完全 Wasm ゼロ（Mode C）をこのタブ内で直接実測比較できます。
+          </p>
+        </div>
+        <div class="badges">
+          <span class="badge ok">Kernel: wasm2moon (Zero Wasm)</span>
+          <span class="badge blue" id="b-wasmgc">Wasm-GC: ...</span>
+          <span class="badge purple" id="b-mode">Mode: ...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="matrix-card">
+      <h2>3 層比較：どこまで unwasm するか（フル Wasm / JSPI レス / 完全 Wasm ゼロ）</h2>
+      <table class="matrix-table">
+        <thead>
+          <tr>
+            <th>構成</th>
+            <th>Linux カーネル</th>
+            <th><code>moonc</code> コンパイラ</th>
+            <th>実行ターゲット</th>
+            <th>WebAssembly API 依存</th>
+            <th>試す</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>A. フル Wasm（本家 mbtkernel）</strong></td>
+            <td><code>unkernel.wasm</code> (JSPI + JIT)</td>
+            <td>ホスト <code>moonc.wasm</code> (Wasm-GC)</td>
+            <td><code>--target wasm-gc</code> / <code>js</code></td>
+            <td>JSPI + Wasm-GC 必須</td>
+            <td><a href="https://bobzhang.github.io/mbtkernel/" target="_blank" rel="noopener">本家 Demo ↗</a></td>
+          </tr>
+          <tr class="active-row">
+            <td><strong>B. カーネルだけ unwasm（このページ）</strong></td>
+            <td><code>wasm2moon unkernel</code> (Split-ESM JS)</td>
+            <td>ホスト <code>moonc.wasm</code> (Wasm-GC)</td>
+            <td><code>--target js</code> / <code>wasm-gc</code></td>
+            <td>コンパイラのみ（<strong>JSPI 不要</strong>）</td>
+            <td>Mode B で実行</td>
+          </tr>
+          <tr class="active-row">
+            <td><strong>C. 完全 Wasm ゼロ（このページ）</strong></td>
+            <td><code>wasm2moon unkernel</code> (Split-ESM JS)</td>
+            <td>ゲスト内 aarch64 <code>moonc</code></td>
+            <td><code>--target js</code>（純 JS ホスト <code>node</code>）</td>
+            <td><strong>ゼロ</strong>（<code>WebAssembly</code> 不使用）</td>
+            <td>Mode C で実行</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="toolbar">
+      <button class="btn primary" id="btn-boot">wasm2moon Linux を起動</button>
+      <select class="select-ctrl" id="mode-select" aria-label="実行モード">
+        <option value="hybrid">Mode B: Kernel unwasm + ホスト moonc.wasm (JSPI 不要)</option>
+        <option value="wasmless">Mode C: 完全 Wasm ゼロ (ゲスト aarch64 moonc + --target js)</option>
+      </select>
+      <select class="select-ctrl" id="project-select" aria-label="サンプルプロジェクト">
+        <option value="hello">Hello + Fib (2 packages)</option>
+        <option value="exprlang">Mini Expression Evaluator (4 packages)</option>
+      </select>
+      <button class="btn purple" id="btn-compare" disabled>Mode B vs Mode C ライブ比較</button>
+      <a class="btn ghost" href="https://github.com/bobzhang/mbtkernel" target="_blank" rel="noopener">GitHub: mbtkernel ↗</a>
+      <span class="status" id="status-text">Idle</span>
+    </div>
+
+    <div class="split-even">
+      <section class="pane">
+        <div class="pane-head">
+          <span>MoonBit ワークスペース（/work）</span>
+          <span style="font-size:0.74rem;color:var(--muted);font-weight:500;">編集内容は実行時に tar 同期</span>
+        </div>
+        <div class="file-tabs" id="file-tabs"></div>
+        <textarea class="editor-area" id="code-editor" spellcheck="false"></textarea>
+      </section>
+
+      <section class="pane">
+        <div class="pane-head">
+          <span>ゲスト Linux 実行ログ（wasm2moon unkernel）</span>
+          <button class="btn ghost" id="btn-clear" style="padding:0.2rem 0.55rem;font-size:0.74rem;">クリア</button>
+        </div>
+        <div class="pane-body" style="padding-bottom:0.4rem;">
+          <div class="quick-cmds" id="cmd-buttons">
+            <button class="cmd" data-cmd="moon version --all" disabled>moon version --all</button>
+            <button class="cmd" data-cmd="moon build --target js" data-clear="1" disabled>moon build --target js</button>
+            <button class="cmd" data-cmd="moon run cmd/main --target js" disabled>moon run --target js</button>
+            <button class="cmd" data-cmd="moon test --target js" data-clear="1" disabled>moon test --target js</button>
+            <button class="cmd" data-cmd="moon build --target wasm-gc" data-clear="1" disabled>moon build --target wasm-gc</button>
+            <button class="cmd" data-cmd="moon test --target wasm-gc" data-clear="1" disabled>moon test --target wasm-gc</button>
+          </div>
+        </div>
+        <div class="term-out" id="terminal"></div>
+        <form class="shell-bar" id="shell-form">
+          <input type="text" id="shell-input" placeholder="任意のコマンド (例: moon check / ls -la /work)" disabled />
+          <button class="btn blue" type="submit">実行</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="compare-panel" id="compare-box" hidden>
+      <div class="top-bar" style="margin-bottom:0.6rem;">
+        <h2 style="margin:0;font-size:0.95rem;">ライブ実測比較：Mode B（カーネルだけ unwasm）vs Mode C（完全 Wasm ゼロ）</h2>
+        <span class="badge blue" id="compare-meta"></span>
+      </div>
+      <table class="matrix-table">
+        <thead>
+          <tr>
+            <th>コマンド</th>
+            <th class="num">Mode B (moonc.wasm)</th>
+            <th class="num">Mode C (aarch64 moonc)</th>
+            <th class="num">倍率 (C / B)</th>
+          </tr>
+        </thead>
+        <tbody id="compare-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script type="module" src="./mbtkernel/app.mjs"></script>
+</body>
+</html>
