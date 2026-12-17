@@ -83,6 +83,100 @@ const COMPILE_OPTIONS = {
   builtins: ["js-string", "text-decoder", "text-encoder"],
 };
 
+const STANDARD_JS_STRING_BUILTINS = new Set([
+  "cast",
+  "test",
+  "fromCharCodeArray",
+  "intoCharCodeArray",
+  "fromCharCode",
+  "fromCodePoint",
+  "charCodeAt",
+  "codePointAt",
+  "length",
+  "concat",
+  "substring",
+  "equals",
+  "compare",
+]);
+
+function readUleb128(buf, pos) {
+  let val = 0;
+  let shift = 0;
+  for (;;) {
+    const b = buf[pos++];
+    val |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) return [val, pos];
+    shift += 7;
+  }
+}
+
+/**
+ * Safari/WebKit strictly validates `builtins: ["js-string"]` and rejects
+ * non-standard imports under the `"wasm:js-string"` namespace (such as
+ * wasm_of_ocaml's `"wasm:js-string":"hash"`) with:
+ *   "import wasm:js-string:hash is not a valid builtin reference".
+ *
+ * Rewrites only non-standard `"wasm:js-string"` imports in the Wasm import
+ * section to the same-length `"wasm_js_string"` module name (14 bytes -> 14 bytes)
+ * so standard builtins stay native while custom helpers bind cleanly via JS imports.
+ */
+export function patchNonStandardJsStringBuiltins(inputBytes) {
+  const bytes = inputBytes instanceof Uint8Array ? new Uint8Array(inputBytes) : new Uint8Array(inputBytes);
+  if (bytes.length < 8 || bytes[0] !== 0x00 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
+    return bytes;
+  }
+  const replacement = textEncoder.encode("wasm_js_string"); // 14 bytes, same length as "wasm:js-string"
+  let pos = 8;
+  while (pos < bytes.length) {
+    const secId = bytes[pos++];
+    const [secLen, secStart] = readUleb128(bytes, pos);
+    const secEnd = secStart + secLen;
+    if (secEnd > bytes.length) break;
+    if (secId === 2) {
+      let [count, p] = readUleb128(bytes, secStart);
+      for (let i = 0; i < count && p < secEnd; i++) {
+        const [modLen, modStart] = readUleb128(bytes, p);
+        const modEnd = modStart + modLen;
+        const modName = textDecoder.decode(bytes.subarray(modStart, modEnd));
+        const [fieldLen, fieldStart] = readUleb128(bytes, modEnd);
+        const fieldEnd = fieldStart + fieldLen;
+        const fieldName = textDecoder.decode(bytes.subarray(fieldStart, fieldEnd));
+        p = fieldEnd;
+
+        if (modName === "wasm:js-string" && !STANDARD_JS_STRING_BUILTINS.has(fieldName)) {
+          bytes.set(replacement, modStart);
+        }
+
+        const kind = bytes[p++];
+        if (kind === 0) {
+          [, p] = readUleb128(bytes, p);
+        } else if (kind === 1) {
+          p += 1; // reftype
+          let flags;
+          [flags, p] = readUleb128(bytes, p);
+          [, p] = readUleb128(bytes, p);
+          if (flags & 1) [, p] = readUleb128(bytes, p);
+        } else if (kind === 2) {
+          let flags;
+          [flags, p] = readUleb128(bytes, p);
+          [, p] = readUleb128(bytes, p);
+          if (flags & 1) [, p] = readUleb128(bytes, p);
+        } else if (kind === 3) {
+          p += 2; // valtype + mutability
+        } else if (kind === 4) {
+          p += 1; // tag attribute
+          [, p] = readUleb128(bytes, p);
+        } else {
+          break;
+        }
+      }
+      break;
+    }
+    pos = secEnd;
+  }
+  return bytes;
+}
+
 class MooncExit {
   constructor(code) {
     this.code = code;
@@ -323,13 +417,22 @@ export async function runNodeHost({ args = [], cwd = "/work", env = {}, router }
  */
 export async function compileMooncModule(source) {
   if (source instanceof WebAssembly.Module) return source;
-  if (source instanceof Response) {
-    if (typeof WebAssembly.compileStreaming === "function") {
-      return WebAssembly.compileStreaming(source, COMPILE_OPTIONS);
+  const rawBytes =
+    source instanceof Response
+      ? new Uint8Array(await source.arrayBuffer())
+      : source instanceof Uint8Array
+        ? source
+        : new Uint8Array(source);
+  const patched = patchNonStandardJsStringBuiltins(rawBytes);
+  try {
+    return await WebAssembly.compile(patched, COMPILE_OPTIONS);
+  } catch {
+    try {
+      return await WebAssembly.compile(patched, { builtins: ["js-string"] });
+    } catch {
+      return WebAssembly.compile(patched);
     }
-    return WebAssembly.compile(await source.arrayBuffer(), COMPILE_OPTIONS);
   }
-  return WebAssembly.compile(source, COMPILE_OPTIONS);
 }
 
 /**
@@ -894,6 +997,7 @@ export async function runMooncWasm(
     bindings,
     js: {},
     "wasm:js-string": STRING_BUILTINS_FALLBACK,
+    wasm_js_string: STRING_BUILTINS_FALLBACK,
     "wasm:text-decoder": STRING_BUILTINS_FALLBACK,
     "wasm:text-encoder": STRING_BUILTINS_FALLBACK,
     env: {},

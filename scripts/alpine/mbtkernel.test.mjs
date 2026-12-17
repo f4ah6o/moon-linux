@@ -12,6 +12,7 @@ import {
   MountRouter,
   detectWasmGcSupport,
   normalizePath,
+  patchNonStandardJsStringBuiltins,
   runNodeHost,
 } from "../../docs/mbtkernel/moonc-host.mjs";
 import { PROJECTS } from "../../docs/mbtkernel/projects.mjs";
@@ -127,6 +128,34 @@ test("mbtkernel detectWasmGcSupport uses exact 3-byte Wasm-GC type section and n
   } finally {
     if (origDesc) Object.defineProperty(globalThis, "WebAssembly", origDesc);
   }
+});
+
+test("mbtkernel patchNonStandardJsStringBuiltins rewrites wasm:js-string:hash for Safari/WebKit while preserving standard builtins", () => {
+  const enc = new TextEncoder();
+  const str = (s) => {
+    const b = enc.encode(s);
+    return [b.length, ...b];
+  };
+  const importBody = [
+    2, // 2 imports
+    ...str("wasm:js-string"), ...str("compare"), 0x00, 0x00,
+    ...str("wasm:js-string"), ...str("hash"), 0x00, 0x00,
+  ];
+  const wasm = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type section
+    0x02, importBody.length, ...importBody, // import section
+  ]);
+  const copyBefore = new Uint8Array(wasm);
+  const patched = patchNonStandardJsStringBuiltins(wasm);
+
+  // Input buffer is not mutated
+  assert.deepEqual([...wasm], [...copyBefore]);
+  assert.equal(patched.length, wasm.length);
+  const patchedBuf = Buffer.from(patched);
+  assert.equal(patchedBuf.includes(Buffer.from("wasm:js-string\x07compare")), true);
+  assert.equal(patchedBuf.includes(Buffer.from("wasm:js-string\x04hash")), false);
+  assert.equal(patchedBuf.includes(Buffer.from("wasm_js_string\x04hash")), true);
 });
 
 test("mbtkernel compare-ui renders incremental row progress, live elapsed timer, ratio, and cancellation", () => {
