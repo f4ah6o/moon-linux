@@ -223,4 +223,5 @@ test("generateStaticViteConfig binds pure-JS wasm2moon host API into unkernel SD
   assert.match(viteCfg, /cleanId\.startsWith\(webSrcDir\)/);
   assert.match(viteCfg, /cleanId\.includes\("\/unkernel\/"\)/);
   assert.match(viteCfg, /cleanId\.includes\("\/wland\/"\)/);
+  assert.match(viteCfg, /plugins: \(\) => \[wasm2moonKernelPlugin\(\)\]/);
 });
