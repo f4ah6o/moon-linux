@@ -328,6 +328,8 @@ async function main() {
     memoryMiB,
     memoryFallbackMiB: [1024, 512, 384, 256],
     shm: true,
+    worker: false,
+    jit: false,
     net,
     log: guest,
   });

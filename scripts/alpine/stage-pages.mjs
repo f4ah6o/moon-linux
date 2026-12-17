@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { basename, resolve } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { verifiedAlpineImage } from "./image.mjs";
 
@@ -54,6 +54,39 @@ const SIDEBYSIDE_CLOSURES = {
   "netsurf.json": "d8297d068b51eb8e90796d1c265625fa5d3c5e8d7e400c754403e3a26fc4b14b",
 };
 const closuresVendorDir = new URL("../../docs/vendor/closures/", import.meta.url);
+
+const aotHostAbsPath = fileURLToPath(new URL("../../docs/aot-host.mjs", import.meta.url));
+
+async function bindWasm2MoonHostInDir(dirPath) {
+  let entries;
+  try {
+    entries = await readdir(dirPath, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let patched = 0;
+  for (const entry of entries) {
+    const fullPath = resolve(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      patched += await bindWasm2MoonHostInDir(fullPath);
+      continue;
+    }
+    if (!entry.isFile() || !entry.name.endsWith(".mjs")) continue;
+    const src = await readFile(fullPath, "utf8");
+    if (!src.includes("WebAssembly") || src.includes("__getWasm2MoonHostApi")) continue;
+    const rel = relative(dirname(fullPath), aotHostAbsPath).split("\\").join("/");
+    const importSpec = rel.startsWith(".") ? rel : `./${rel}`;
+    const prelude =
+      `import { getWasm2MoonHostApi as __getWasm2MoonHostApi } from ${JSON.stringify(importSpec)};\n` +
+      `const WebAssembly = __getWasm2MoonHostApi();\n`;
+    const out = src.startsWith("#!")
+      ? `${src.slice(0, src.indexOf("\n") + 1)}${prelude}${src.slice(src.indexOf("\n") + 1)}`
+      : `${prelude}${src}`;
+    await writeFile(fullPath, out, "utf8");
+    patched += 1;
+  }
+  return patched;
+}
 
 async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode, includeCustomSections = false, extraArgs = [] }) {
   const hasPrebuilt = Boolean(process.env[envVar]);
@@ -107,6 +140,8 @@ for (const name of ["dist", "LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"]) {
   });
 }
 await cp(image, new URL("alpine.erofs", vendorDir));
+const patchedUnkernel = await bindWasm2MoonHostInDir(fileURLToPath(new URL("dist/", vendorDir)));
+console.log(`[stage-pages] Bound Wasm-less wasm2moon host API in ${patchedUnkernel} unkernel ESM file(s)`);
 
 // 2. Stage wland JS client, guest ARM64 relay (wlandr), and LICENSE WITHOUT wland.wasm
 //    (the browser Wayland compositor executes via wasm2moon Sync Split-ESM instead).
@@ -120,6 +155,8 @@ for (const name of ["dist", "LICENSE"]) {
 }
 const wlandrBr = await readFile(new URL("dist/wlandr-linux-arm64.br", wlandPkgDir));
 await writeFile(new URL("wlandr", wlandVendorDir), brotliDecompressSync(wlandrBr));
+const patchedWland = await bindWasm2MoonHostInDir(fileURLToPath(new URL("dist/", wlandVendorDir)));
+console.log(`[stage-pages] Bound Wasm-less wasm2moon host API in ${patchedWland} wland ESM file(s)`);
 
 // 3. Stage pure-JS fzstd (MIT) for Wasm-less Zstandard NAR decompression.
 await rm(fzstdVendorDir, { recursive: true, force: true });

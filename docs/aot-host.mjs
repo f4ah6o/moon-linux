@@ -4,8 +4,8 @@
 // Provides:
 //   - Multi-disk `kwblk` (`/dev/wda` kwroot, `/dev/wdb` kwdata) with pluggable
 //     OPFS (SyncAccessHandle / Writable), IndexedDB, and in-memory persistence.
-//   - Cooperative JSPI (`WebAssembly.Suspending`) task switcher host for
-//     `unkernel_wasm_switch_to`.
+//   - Cooperative async task switcher host for `unkernel_wasm_switch_to`
+//     (zero WebAssembly API usage).
 //   - Split-ESM loader wiring `registerAll(rt)` + `kwblk` + `vsock` into a
 //     unified host handle for `f4ah6o/moon-linux`.
 //   - SMP multi-core (`SharedArrayBuffer`, `initData: false` secondary workers,
@@ -398,7 +398,7 @@ export function createPersistentKwBlk() {
 }
 
 /**
- * Cooperative task switcher host for `unkernel_wasm_switch_to` in JS/JSPI
+ * Cooperative task switcher host for `unkernel_wasm_switch_to` in JS
  * environments. Maintains one promise-gated slot per Linux `task_struct` ID.
  */
 export function createJspiSwitchHost({ onFork, env = globalThis } = {}) {
@@ -455,15 +455,10 @@ export function createJspiSwitchHost({ onFork, env = globalThis } = {}) {
     });
   }
 
-  const caps = detectAotHostCapabilities(env);
-  const importFn = caps.jspi
-    ? new env.WebAssembly.Suspending(switchTo)
-    : switchTo;
-
   return {
     switchTo,
-    importFn,
-    jspiWrapped: caps.jspi,
+    importFn: switchTo,
+    jspiWrapped: false,
     get taskCount() {
       return tasks.size;
     },
@@ -478,7 +473,7 @@ export function createJspiSwitchHost({ onFork, env = globalThis } = {}) {
 
 /**
  * Loads a `wasm2moon` split-ESM project (`_split_js/index.mjs`) and wires all
- * chunk functions into `rt.fn_sig_*`, attaching `kwblk` and JSPI host bindings.
+ * chunk functions into `rt.fn_sig_*`, attaching `kwblk` and cooperative host bindings.
  */
 
 export const VSOCK_HOST_CID = 2n;
@@ -789,7 +784,7 @@ export async function selectBestDiskBackend({
  * Runs an end-to-end self-diagnostic of the AOT host runtime:
  *   1. Host capability detection (JSPI, OPFS, IndexedDB, SharedArrayBuffer)
  *   2. Multi-disk `kwblk` (`/dev/wda` RO + `/dev/wdb` RW) write-through + flush + readback
- *   3. Cooperative JSPI task switch round-trip (`100n -> 200n -> 100n`)
+ *   3. Cooperative task switch round-trip (`100n -> 200n -> 100n`)
  */
 export async function runAotHostDiagnostics({
   persistEnabled = true,
@@ -889,14 +884,13 @@ export async function runAotHostDiagnostics({
 }
 
 // ============================================================================
-// wasm2moon Async Split-ESM Kernel Runtime (Browser + Node.js, Zero JSPI)
+// wasm2moon Async Split-ESM Kernel Runtime (Browser + Node.js, Zero WebAssembly)
 // ============================================================================
 
 const WASM2MOON_TAG = Symbol.for("moon-linux.wasm2moon.module");
 const suspendingRawMap = new WeakMap();
 const asyncExportSet = new WeakSet();
 const syncExportSet = new WeakSet();
-let runtimeShimInstalled = false;
 
 function isGuestMemoryBuffer(buf) {
   if (!buf) return false;
@@ -944,53 +938,170 @@ function unwrapSuspendingImport(fn) {
   return suspendingRawMap.get(fn) || fn;
 }
 
+function wrapHostImport(raw) {
+  if (!raw) return () => 0;
+  switch (raw.length) {
+    case 0: return (_rt) => raw();
+    case 1: return (_rt, a) => raw(a);
+    case 2: return (_rt, a, b) => raw(a, b);
+    case 3: return (_rt, a, b, c) => raw(a, b, c);
+    case 4: return (_rt, a, b, c, d) => raw(a, b, c, d);
+    case 5: return (_rt, a, b, c, d, e) => raw(a, b, c, d, e);
+    case 6: return (_rt, a, b, c, d, e, f) => raw(a, b, c, d, e, f);
+    default: return (_rt, ...args) => raw(...args);
+  }
+}
+
 /**
- * Installs a non-invasive WebAssembly shim so the `unkernel` host SDK can
- * boot a `wasm2moon` Async Split-ESM kernel (`createWasm2MoonModule`) without
- * executing `unkernel.wasm` and without requiring WebAssembly JSPI.
- * Standard `WebAssembly.Module` instances (such as `duckdb.mbt` Wasm or
- * `moon-wasm`) continue to use native `WebAssembly.*` APIs untouched.
+ * Pure-JS linear memory (zero `WebAssembly.Memory` usage) backed by standard
+ * `ArrayBuffer` or `SharedArrayBuffer`.
  */
-export function installWasm2MoonRuntime() {
-  if (runtimeShimInstalled) return;
-  runtimeShimInstalled = true;
-
-  const OrigSuspending = WebAssembly.Suspending;
-  const OrigPromising = WebAssembly.promising;
-  const OrigCustomSections = WebAssembly.Module.customSections;
-  const OrigImports = WebAssembly.Module.imports;
-  const OrigExports = WebAssembly.Module.exports;
-  const OrigInstantiate = WebAssembly.instantiate;
-
-  class Wasm2MoonSuspending {
-    constructor(fn) {
-      if (OrigSuspending) {
-        const real = new OrigSuspending(fn);
-        suspendingRawMap.set(real, fn);
-        return real;
+export class Wasm2MoonMemory {
+  constructor({ initial = 0, maximum, shared = false } = {}) {
+    const initPages = Number(initial);
+    const maxPages = maximum !== undefined ? Number(maximum) : undefined;
+    if (!Number.isInteger(initPages) || initPages < 0) {
+      throw new RangeError(`Wasm2MoonMemory: invalid initial pages (${initial})`);
+    }
+    if (maxPages !== undefined && (!Number.isInteger(maxPages) || maxPages < initPages)) {
+      throw new RangeError(`Wasm2MoonMemory: invalid maximum pages (${maximum})`);
+    }
+    const byteLength = initPages * 65536;
+    this._maxPages = maxPages;
+    this._shared = Boolean(shared);
+    if (this._shared) {
+      if (typeof SharedArrayBuffer === "undefined") {
+        throw new RangeError("Wasm2MoonMemory: SharedArrayBuffer is unavailable");
       }
-      this._fn = fn;
-      suspendingRawMap.set(this, fn);
+      this._buffer = new SharedArrayBuffer(byteLength);
+    } else {
+      this._buffer = new ArrayBuffer(byteLength);
     }
   }
-  WebAssembly.Suspending = Wasm2MoonSuspending;
 
-  WebAssembly.promising = function (fn) {
-    if (asyncExportSet.has(fn)) return fn;
-    if (syncExportSet.has(fn)) return async (...args) => fn(...args);
-    if (OrigPromising) return OrigPromising(fn);
-    return fn;
-  };
+  get buffer() {
+    return this._buffer;
+  }
 
-  WebAssembly.Module.customSections = function (mod, name) {
+  grow(delta) {
+    const d = Number(delta);
+    const oldPages = Math.floor(this._buffer.byteLength / 65536);
+    if (!Number.isInteger(d) || d < 0) {
+      throw new RangeError(`Wasm2MoonMemory.grow: invalid delta (${delta})`);
+    }
+    const newPages = oldPages + d;
+    if (this._maxPages !== undefined && newPages > this._maxPages) {
+      throw new RangeError("Wasm2MoonMemory.grow: exceeds maximum pages");
+    }
+    if (d === 0) return oldPages;
+    if (this._shared) {
+      if (this._buffer.growable) {
+        this._buffer.grow(newPages * 65536);
+        return oldPages;
+      }
+      throw new RangeError("Wasm2MoonMemory.grow: SharedArrayBuffer is fixed-size");
+    }
+    const next = new ArrayBuffer(newPages * 65536);
+    new Uint8Array(next).set(new Uint8Array(this._buffer));
+    this._buffer = next;
+    return oldPages;
+  }
+}
+
+/**
+ * Pure-JS global export wrapper (zero `WebAssembly.Global` usage).
+ */
+export class Wasm2MoonGlobal {
+  constructor(descriptor = {}, value = 0) {
+    this._mutable = Boolean(descriptor?.mutable);
+    this._type = descriptor?.value || (typeof value === "bigint" ? "i64" : "i32");
+    this._value = value;
+  }
+
+  get value() {
+    return this._value;
+  }
+
+  set value(v) {
+    if (!this._mutable) {
+      throw new TypeError("Wasm2MoonGlobal is immutable");
+    }
+    this._value = v;
+  }
+}
+
+export class Wasm2MoonLinkError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "LinkError";
+  }
+}
+
+export class Wasm2MoonRuntimeError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "RuntimeError";
+  }
+}
+
+export class Wasm2MoonTable {
+  constructor({ initial = 0, maximum } = {}) {
+    this._entries = new Array(Number(initial)).fill(null);
+    this._maximum = maximum !== undefined ? Number(maximum) : undefined;
+  }
+
+  get length() {
+    return this._entries.length;
+  }
+
+  get(index) {
+    return this._entries[index] ?? null;
+  }
+
+  set(index, value) {
+    this._entries[index] = value;
+  }
+}
+
+export class Wasm2MoonSuspending {
+  constructor(fn) {
+    this._fn = fn;
+    suspendingRawMap.set(this, fn);
+  }
+}
+
+export function wasm2MoonPromising(fn) {
+  if (asyncExportSet.has(fn)) return fn;
+  if (syncExportSet.has(fn)) return async (...args) => fn(...args);
+  return async (...args) => fn(...args);
+}
+
+/**
+ * Pure-JS module handle for `wasm2moon` Split-ESM bundles (zero `WebAssembly.Module` usage).
+ */
+export class Wasm2MoonModule {
+  constructor(opts) {
+    if (!opts || typeof opts !== "object" || !opts.splitIndex) {
+      throw new TypeError(
+        "Wasm2MoonModule requires a wasm2moon Split-ESM splitIndex (raw .wasm execution is disabled)",
+      );
+    }
+    this[WASM2MOON_TAG] = true;
+    this.splitIndex = opts.splitIndex;
+    this.dataBin = opts.dataBin ?? null;
+    this.customSections = opts.customSections ?? {};
+    this.initData = opts.initData !== false;
+  }
+
+  static customSections(mod, name) {
     if (mod && mod[WASM2MOON_TAG]) {
       const sec = mod.customSections?.[name];
       return sec ? [sec.buffer.slice(sec.byteOffset, sec.byteOffset + sec.byteLength)] : [];
     }
-    return OrigCustomSections.call(WebAssembly.Module, mod, name);
-  };
+    return [];
+  }
 
-  WebAssembly.Module.imports = function (mod) {
+  static imports(mod) {
     if (mod && mod[WASM2MOON_TAG]) {
       const result = [{ module: "env", name: "memory", kind: "memory" }];
       const list = mod.splitIndex?.IMPORTS;
@@ -1003,10 +1114,10 @@ export function installWasm2MoonRuntime() {
       }
       return result;
     }
-    return OrigImports.call(WebAssembly.Module, mod);
-  };
+    return [];
+  }
 
-  WebAssembly.Module.exports = function (mod) {
+  static exports(mod) {
     if (mod && mod[WASM2MOON_TAG]) {
       const ex = [];
       for (const name of Object.keys(mod.splitIndex.EXPORTS || {})) {
@@ -1017,118 +1128,164 @@ export function installWasm2MoonRuntime() {
       }
       return ex;
     }
-    return OrigExports.call(WebAssembly.Module, mod);
-  };
+    return [];
+  }
+}
 
-  function wrapHostImport(raw) {
-    if (!raw) return () => 0;
-    switch (raw.length) {
-      case 0: return (_rt) => raw();
-      case 1: return (_rt, a) => raw(a);
-      case 2: return (_rt, a, b) => raw(a, b);
-      case 3: return (_rt, a, b, c) => raw(a, b, c);
-      case 4: return (_rt, a, b, c, d) => raw(a, b, c, d);
-      case 5: return (_rt, a, b, c, d, e) => raw(a, b, c, d, e);
-      case 6: return (_rt, a, b, c, d, e, f) => raw(a, b, c, d, e, f);
-      default: return (_rt, ...args) => raw(...args);
-    }
+export class Wasm2MoonInstance {
+  constructor() {
+    throw new Wasm2MoonRuntimeError(
+      "Synchronous Wasm2MoonInstance is disabled in Wasm-less wasm2moon mode",
+    );
+  }
+}
+
+/**
+ * Pure-JS instantiation for `Wasm2MoonModule` (zero `WebAssembly.instantiate` usage).
+ */
+export async function instantiateWasm2MoonModule(mod, imports = {}) {
+  if (!mod || !mod[WASM2MOON_TAG]) {
+    throw new Wasm2MoonLinkError(
+      "instantiateWasm2MoonModule only accepts Wasm2MoonModule (raw .wasm binaries are disabled)",
+    );
   }
 
-  WebAssembly.instantiate = async function (mod, imports) {
-    if (mod && mod[WASM2MOON_TAG]) {
-      const rawMem = imports?.env?.memory;
-      const memObj =
-        rawMem && (rawMem instanceof Uint8Array || isGuestMemoryBuffer(rawMem.buffer))
-          ? rawMem
-          : undefined;
-      const importsList = mod.splitIndex?.IMPORTS;
-      let host;
-      if (Array.isArray(importsList) && importsList.length > 0) {
-        host = Object.create(null);
-        for (const entry of importsList) {
-          if (Array.isArray(entry) && entry.length >= 3) {
-            const [modName, fnName, field] = entry;
-            const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
-            host[field] = wrapHostImport(raw);
-          }
-        }
-      } else {
-        const importOriginMap = buildImportOriginMap(mod.splitIndex);
-        host = new Proxy({}, {
-          get(_t, prop) {
-            if (typeof prop !== "string") return undefined;
-            let modName;
-            let fnName;
-            const mapped = importOriginMap.get(prop);
-            if (mapped) {
-              [modName, fnName] = mapped;
-            } else if (prop.startsWith("wasi_snapshot_preview1_")) {
-              modName = "wasi_snapshot_preview1";
-              fnName = prop.slice("wasi_snapshot_preview1_".length);
-            } else if (prop.startsWith("unkernel_")) {
-              modName = "unkernel";
-              fnName = prop.slice("unkernel_".length);
-            } else if (prop.startsWith("env_")) {
-              modName = "env";
-              fnName = prop.slice("env_".length);
-            } else {
-              return () => 0;
-            }
-            const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
-            return wrapHostImport(raw);
-          },
-        });
+  const rawMem = imports?.env?.memory;
+  const memObj =
+    rawMem && (rawMem instanceof Uint8Array || isGuestMemoryBuffer(rawMem.buffer))
+      ? rawMem
+      : undefined;
+  const importsList = mod.splitIndex?.IMPORTS;
+  let host;
+  if (Array.isArray(importsList) && importsList.length > 0) {
+    host = Object.create(null);
+    for (const entry of importsList) {
+      if (Array.isArray(entry) && entry.length >= 3) {
+        const [modName, fnName, field] = entry;
+        const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
+        host[field] = wrapHostImport(raw);
       }
-
-      const rt = mod.splitIndex.createRuntime({
-        memory: memObj,
-        host,
-        dataBin: mod.dataBin,
-        initData: mod.initData !== false,
-      });
-      if (typeof mod.splitIndex.initRuntime === "function") {
-        await mod.splitIndex.initRuntime(rt);
-      }
-
-      const isAsyncModule = mod.splitIndex.ASYNC_MODE !== false;
-      const asyncExportsList = Array.isArray(mod.splitIndex.ASYNC_EXPORTS)
-        ? new Set(mod.splitIndex.ASYNC_EXPORTS)
-        : null;
-      const exports = {};
-      exports.memory = memObj || {
-        get buffer() {
-          return rt.mem.data.buffer;
-        },
-      };
-      for (const [name, [sig, slot]] of Object.entries(mod.splitIndex.EXPORTS || {})) {
-        const isExportAsync = asyncExportsList ? asyncExportsList.has(name) : isAsyncModule;
-        if (isExportAsync) {
-          const fn = async (...args) => {
-            const r = rt[sig][slot](rt, ...args);
-            return r instanceof Promise ? await r : r;
-          };
-          asyncExportSet.add(fn);
-          exports[name] = fn;
-        } else {
-          const fn = (...args) => rt[sig][slot](rt, ...args);
-          syncExportSet.add(fn);
-          exports[name] = fn;
-        }
-      }
-      for (const [name, gKey] of Object.entries(mod.splitIndex.GLOBAL_EXPORTS || {})) {
-        const val = rt[gKey];
-        const gType = typeof val === "bigint" ? "i64" : "i32";
-        exports[name] = new WebAssembly.Global({ value: gType, mutable: false }, val);
-      }
-      return { exports };
     }
-    return OrigInstantiate.call(WebAssembly, mod, imports);
+  } else {
+    const importOriginMap = buildImportOriginMap(mod.splitIndex);
+    host = new Proxy({}, {
+      get(_t, prop) {
+        if (typeof prop !== "string") return undefined;
+        let modName;
+        let fnName;
+        const mapped = importOriginMap.get(prop);
+        if (mapped) {
+          [modName, fnName] = mapped;
+        } else if (prop.startsWith("wasi_snapshot_preview1_")) {
+          modName = "wasi_snapshot_preview1";
+          fnName = prop.slice("wasi_snapshot_preview1_".length);
+        } else if (prop.startsWith("unkernel_")) {
+          modName = "unkernel";
+          fnName = prop.slice("unkernel_".length);
+        } else if (prop.startsWith("env_")) {
+          modName = "env";
+          fnName = prop.slice("env_".length);
+        } else {
+          return () => 0;
+        }
+        const raw = unwrapSuspendingImport(imports?.[modName]?.[fnName]);
+        return wrapHostImport(raw);
+      },
+    });
+  }
+
+  const rt = mod.splitIndex.createRuntime({
+    memory: memObj,
+    host,
+    dataBin: mod.dataBin,
+    initData: mod.initData !== false,
+  });
+  if (typeof mod.splitIndex.initRuntime === "function") {
+    await mod.splitIndex.initRuntime(rt);
+  }
+
+  const isAsyncModule = mod.splitIndex.ASYNC_MODE !== false;
+  const asyncExportsList = Array.isArray(mod.splitIndex.ASYNC_EXPORTS)
+    ? new Set(mod.splitIndex.ASYNC_EXPORTS)
+    : null;
+  const exports = {};
+  exports.memory = memObj || {
+    get buffer() {
+      return rt.mem.data.buffer;
+    },
   };
+  for (const [name, [sig, slot]] of Object.entries(mod.splitIndex.EXPORTS || {})) {
+    const isExportAsync = asyncExportsList ? asyncExportsList.has(name) : isAsyncModule;
+    if (isExportAsync) {
+      const fn = async (...args) => {
+        const r = rt[sig][slot](rt, ...args);
+        return r instanceof Promise ? await r : r;
+      };
+      asyncExportSet.add(fn);
+      exports[name] = fn;
+    } else {
+      const fn = (...args) => rt[sig][slot](rt, ...args);
+      syncExportSet.add(fn);
+      exports[name] = fn;
+    }
+  }
+  for (const [name, gKey] of Object.entries(mod.splitIndex.GLOBAL_EXPORTS || {})) {
+    const val = rt[gKey];
+    const gType = typeof val === "bigint" ? "i64" : "i32";
+    exports[name] = new Wasm2MoonGlobal({ value: gType, mutable: false }, val);
+  }
+  return { exports };
+}
+
+const WASM2MOON_HOST_API = Object.freeze({
+  Memory: Wasm2MoonMemory,
+  Global: Wasm2MoonGlobal,
+  Module: Wasm2MoonModule,
+  Instance: Wasm2MoonInstance,
+  Table: Wasm2MoonTable,
+  Suspending: Wasm2MoonSuspending,
+  LinkError: Wasm2MoonLinkError,
+  RuntimeError: Wasm2MoonRuntimeError,
+  promising: wasm2MoonPromising,
+  instantiate: instantiateWasm2MoonModule,
+  async instantiateStreaming() {
+    throw new Wasm2MoonRuntimeError(
+      "instantiateStreaming is disabled in Wasm-less wasm2moon mode",
+    );
+  },
+  async compile() {
+    throw new Wasm2MoonRuntimeError("compile is disabled in Wasm-less wasm2moon mode");
+  },
+  async compileStreaming() {
+    throw new Wasm2MoonRuntimeError(
+      "compileStreaming is disabled in Wasm-less wasm2moon mode",
+    );
+  },
+  validate() {
+    return false;
+  },
+});
+
+/**
+ * Returns the 100% pure-JS host runtime API bound into staged `unkernel` and
+ * `wland` modules so they never access or invoke browser `WebAssembly.*` APIs.
+ */
+export function getWasm2MoonHostApi() {
+  return WASM2MOON_HOST_API;
+}
+
+/**
+ * Publishes the pure-JS `wasm2moon` host API on `globalThis.__WASM2MOON_HOST__`
+ * without touching, reading, or monkey-patching `globalThis.WebAssembly`.
+ */
+export function installWasm2MoonRuntime() {
+  globalThis.__WASM2MOON_HOST__ = WASM2MOON_HOST_API;
+  return WASM2MOON_HOST_API;
 }
 
 /**
  * Wraps an already-loaded `wasm2moon` Split-ESM module (`index.mjs` exports +
- * `dataBin` + `customSections`) as a `WebAssembly.Module`-compatible handle.
+ * `dataBin` + `customSections`) as a pure-JS `Wasm2MoonModule` handle.
  * Pass `initData: false` for secondary SMP CPU Workers attaching to an already-
  * initialized `SharedArrayBuffer` linear memory.
  */
@@ -1139,14 +1296,7 @@ export function createWasm2MoonModule({
   initData = true,
 }) {
   installWasm2MoonRuntime();
-  const dummyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-  const mod = new WebAssembly.Module(dummyWasm);
-  mod[WASM2MOON_TAG] = true;
-  mod.splitIndex = splitIndex;
-  mod.dataBin = dataBin;
-  mod.customSections = customSections;
-  mod.initData = initData;
-  return mod;
+  return new Wasm2MoonModule({ splitIndex, dataBin, customSections, initData });
 }
 
 /**
@@ -1176,7 +1326,7 @@ export async function instantiateWasm2MoonKernel(descriptor, imports) {
   const mod = await loadWasm2MoonKernel(descriptor.baseUrl, {
     initData: descriptor.initData,
   });
-  return WebAssembly.instantiate(mod, imports);
+  return instantiateWasm2MoonModule(mod, imports);
 }
 
 /**
