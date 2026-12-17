@@ -304,7 +304,7 @@ export function patchWaylandTs(src, basePath = DEFAULT_BASE_PATH) {
     'const [W, { default: wasm }, km] = await Promise.all([import("wland/client"), import("wland/wland.wasm?url"), initialKeymap(log)]);',
     `const [W, { installWasm2MoonRuntime, loadWasm2MoonSyncModule }, km] = await Promise.all([import("wland/client"), import("./aot-host.mjs"), initialKeymap(log)]);
 \t\tinstallWasm2MoonRuntime();
-\t\tconst wasm = (await loadWasm2MoonSyncModule(new URL(${JSON.stringify(wlandUrl)}, globalThis.location.href))) as unknown as WebAssembly.Module;`,
+\t\tconst wasm = (await loadWasm2MoonSyncModule(new URL(${JSON.stringify(wlandUrl)}, globalThis.location.href))) as unknown as never;`,
     "web/src/wayland.ts (wasm2moon wland)",
   );
 }
@@ -480,18 +480,34 @@ function wasm2moonKernelPlugin(): Plugin {
 \t\ttransform: {
 \t\t\torder: "pre",
 \t\t\thandler(code, moduleId) {
-\t\t\t\tif (!code.includes(".wasm")) return null;
+\t\t\t\tconst cleanId = moduleId.split("?")[0].replaceAll("\\\\", "/");
 \t\t\t\tlet rewritten = code;
-\t\t\t\tif (moduleId.includes("/wland/") && rewritten.includes("wland.wasm")) {
-\t\t\t\t\trewritten = rewritten
-\t\t\t\t\t\t.replaceAll('new URL("wland.wasm", import.meta.url)', "undefined")
-\t\t\t\t\t\t.replaceAll('new URL("wland.wasm",import.meta.url)', "undefined");
+\t\t\t\tconst isUnkernelOrWland =
+\t\t\t\t\t(cleanId.includes("/unkernel/") || cleanId.includes("/wland/") || cleanId.includes("/packages/unkernel/")) &&
+\t\t\t\t\t!cleanId.endsWith("/aot-host.mjs") &&
+\t\t\t\t\t!cleanId.endsWith(".d.ts") &&
+\t\t\t\t\t!cleanId.endsWith(".d.mts");
+\t\t\t\tif (isUnkernelOrWland && rewritten.includes("WebAssembly") && !rewritten.includes("__getWasm2MoonHostApi")) {
+\t\t\t\t\tconst aotHostAbs = path.resolve(import.meta.dirname, "src/aot-host.mjs").replaceAll("\\\\", "/");
+\t\t\t\t\tconst prelude =
+\t\t\t\t\t\t\`import { getWasm2MoonHostApi as __getWasm2MoonHostApi } from \${JSON.stringify(aotHostAbs)};\\n\` +
+\t\t\t\t\t\t"const WebAssembly = __getWasm2MoonHostApi();\\n";
+\t\t\t\t\trewritten = rewritten.startsWith("#!")
+\t\t\t\t\t\t? rewritten.slice(0, rewritten.indexOf("\\n") + 1) + prelude + rewritten.slice(rewritten.indexOf("\\n") + 1)
+\t\t\t\t\t\t: prelude + rewritten;
 \t\t\t\t}
-\t\t\t\tfor (const wasmName of ["virgl.wasm", "kwvk-naga.wasm"]) {
-\t\t\t\t\tif (rewritten.includes(wasmName)) {
+\t\t\t\tif (rewritten.includes(".wasm")) {
+\t\t\t\t\tif (cleanId.includes("/wland/") && rewritten.includes("wland.wasm")) {
 \t\t\t\t\t\trewritten = rewritten
-\t\t\t\t\t\t\t.replaceAll(\`new URL("\${wasmName}", import.meta.url)\`, "undefined")
-\t\t\t\t\t\t\t.replaceAll(\`new URL("\${wasmName}",import.meta.url)\`, "undefined");
+\t\t\t\t\t\t\t.replaceAll('new URL("wland.wasm", import.meta.url)', "undefined")
+\t\t\t\t\t\t\t.replaceAll('new URL("wland.wasm",import.meta.url)', "undefined");
+\t\t\t\t\t}
+\t\t\t\t\tfor (const wasmName of ["virgl.wasm", "kwvk-naga.wasm"]) {
+\t\t\t\t\t\tif (rewritten.includes(wasmName)) {
+\t\t\t\t\t\t\trewritten = rewritten
+\t\t\t\t\t\t\t\t.replaceAll(\`new URL("\${wasmName}", import.meta.url)\`, "undefined")
+\t\t\t\t\t\t\t\t.replaceAll(\`new URL("\${wasmName}",import.meta.url)\`, "undefined");
+\t\t\t\t\t\t}
 \t\t\t\t\t}
 \t\t\t\t}
 \t\t\t\treturn rewritten === code ? null : rewritten;
