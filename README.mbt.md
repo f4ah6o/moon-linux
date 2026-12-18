@@ -1,14 +1,14 @@
 # moon-linux
 
-A portable Linux machine library and runtime in MoonBit built on **`f4ah6o/wasm2moon`** AOT transpilation (`Linux 7.x` `unkernel-up.wasm` -> Pure MoonBit multi-package source + `kwemu` AArch64 user space), targeting both **Native Pure MoonBit executables** and **Split-ESM Browser/Node.js hosts** while retaining the existing hybrid offload & GitHub Pages demo suite.
+A portable Linux machine library and runtime in MoonBit built on **`f4ah6o/unwasm`** AOT transpilation (`Linux 7.x` `unkernel-up.wasm` -> Pure MoonBit multi-package source + `kwemu` AArch64 user space), targeting both **Native Pure MoonBit executables** and **Split-ESM Browser/Node.js hosts** while retaining the existing hybrid offload & GitHub Pages demo suite.
 
-## Architecture (`wasm2moon` AOT + Hybrid Acceleration)
+## Architecture (`unwasm` AOT + Hybrid Acceleration)
 
-1. **`wasm2moon` AOT Kernel Pipeline (`aot/`, `cmd/aot-build/`, `deps/wasm2moon/`, `scripts/aot/`)**:
-   - Integrates `f4ah6o/wasm2moon@0.1.0` directly as a MoonBit workspace dependency (`moon.mod` + `moon.work`).
+1. **`unwasm` AOT Kernel Pipeline (`aot/`, `cmd/aot-build/`, `scripts/aot/`)**:
+   - Integrates `f4ah6o/unwasm@0.1.1` directly as a mooncakes dependency (`moon.mod`).
    - Decodes and transpiles `unkernel-up.wasm` (or any WebAssembly module) directly in MoonBit into multi-package chunked MoonBit modules (`rt/`, `chunk_NNN/`, `boot/`, `data.bin`) plus a ready-to-build `cmd/boot/` native harness.
-   - **Native target**: `scripts/aot/build_split_native.py` compiles each `chunk_NNN` independently to `.o` (`WASM2MOON_OPT=-O2`) and links a single native `moon-linux` binary with cooperative pthread task switching, write-through `kwblk` (`/dev/wda`, `/dev/wdb`), and Pure MoonBit `AF_VSOCK` host services (`1000:moon-echo`, `1001:moon-crc32`, `1002:moon-info`, `1003:moon-rle`).
-   - **Browser / Node.js Split-ESM target**: `scripts/aot/build_split_js.py` compiles each `chunk_NNN` to standalone ESM modules (`_split_js/chunk_NNN.mjs`, `index.mjs`, `manifest.json`) loaded by `docs/aot-host.mjs` (`loadWasm2MoonKernel` / `loadWasm2MoonModule` / `loadSplitAotModule`, Async Split-ESM execution with no JSPI required, OPFS/IndexedDB `kwblk`, cooperative task switcher, and `createVsockHost`).
+   - **Native target**: `scripts/aot/build_split_native.py` compiles each `chunk_NNN` independently to `.o` (`UNWASM_OPT=-O2`) and links a single native `moon-linux` binary with cooperative pthread task switching, write-through `kwblk` (`/dev/wda`, `/dev/wdb`), and Pure MoonBit `AF_VSOCK` host services (`1000:moon-echo`, `1001:moon-crc32`, `1002:moon-info`, `1003:moon-rle`).
+   - **Browser / Node.js Split-ESM target**: `scripts/aot/build_split_js.py` compiles each `chunk_NNN` to standalone ESM modules (`_split_js/chunk_NNN.mjs`, `index.mjs`, `manifest.json`) loaded by `docs/aot-host.mjs` (`loadUnwasmKernel` / `loadUnwasmModule` / `loadSplitAotModule`, Async Split-ESM execution with no JSPI required, OPFS/IndexedDB `kwblk`, cooperative task switcher, and `createVsockHost`).
 2. **Paravirtualized Offload (`offload/`, `shm/`)**:
    - Routes CPU-heavy operations (CRC32, FNV-1a, RLE compression, host-mounted MoonBit functions) over `kwshm` shared memory (`MWSH` frame protocol) and `AF_VSOCK` directly to the host runtime.
 3. **`binfmt_wasm` Direct Execution (`binfmt/`, `engine/`)**:
@@ -18,7 +18,7 @@ A portable Linux machine library and runtime in MoonBit built on **`f4ah6o/wasm2
 
 ## Packages
 
-- `aot/`: Integrated `f4ah6o/wasm2moon` AOT transpiler (`inspect_wasm`, `transpile_kernel`, `transpile_wasm_module`), Pure MoonBit `VsockHost` (`1000..1003` + custom ports), portable `WasiBootState`, and `cmd/boot/` harness emitter.
+- `aot/`: Integrated `f4ah6o/unwasm` AOT transpiler (`inspect_wasm`, `transpile_kernel`, `transpile_wasm_module`), Pure MoonBit `VsockHost` (`1000..1003` + custom ports), portable `WasiBootState`, and `cmd/boot/` harness emitter.
 - `cmd/aot-build/`: Native CLI that transpiles `unkernel-up.wasm` (or any `.wasm`) into a complete Pure MoonBit project.
 - `shm/`: `kwshm` linear memory region, snapshot/restore, and 16-byte LE frame codec.
 - `fs/`: `Vfs` trait, `MemFs`, `OverlayFs` (copy-on-write + whiteouts), `HostDir` (path-traversal confined mount), and `KwBlkRegistry` (`kwblk` multi-disk write-through persistence).
@@ -38,7 +38,7 @@ moon test --target native
 moon run cmd/main
 ```
 
-### Build a `wasm2moon` AOT Linux Kernel (Native + Split-ESM JS)
+### Build a `unwasm` AOT Linux Kernel (Native + Split-ESM JS)
 
 ```bash
 # 1. Transpile unkernel-up.wasm into a Pure MoonBit project + cmd/boot harness
@@ -48,7 +48,7 @@ moon run cmd/aot-build --target native -- path/to/unkernel-up.wasm _build/kernel
 python3 scripts/aot/make_kwroot.py path/to/initrd.bin _build/kernel-aot
 
 # 3a. Native Pure MoonBit executable
-WASM2MOON_OPT=-O2 python3 scripts/aot/build_split_native.py _build/kernel-aot
+UNWASM_OPT=-O2 python3 scripts/aot/build_split_native.py _build/kernel-aot
 
 # 3b. Browser / Node.js Async Split-ESM bundle (replaces unkernel.wasm, no JSPI required)
 python3 scripts/aot/build_split_js.py --async --wasm-custom-sections path/to/unkernel-up.wasm _build/kernel-aot _build/kernel-aot/_split_js
@@ -66,8 +66,8 @@ All `moon-linux` browser Linux 7.x demos — including the [Linux console](https
 `osquery`, `dedupe`, `drop-shell`, `explorer`, `stream-sim`, `sidebyside`, and the self-hosted upstream OSS
 [unkernel.dev desktop UI](https://f4ah6o.github.io/moon-linux/unkernel/?net=0) (built from `pithings/unkernel/web` under MIT license) —
 run their Linux 7.x kernel (`unkernel.wasm`, plus optional `unkernel-smp.wasm`), Wayland compositor (`wland.wasm`),
-and GPU passthrough modules (`virgl.wasm`, `kwvk-naga.wasm`) **Wasm-less** via **`f4ah6o/wasm2moon` Split-ESM JavaScript**
-(`docs/vendor/wasm2moon-*/`), without shipping those `.wasm` binaries to GitHub Pages and without requiring WebAssembly JSPI.
+and GPU passthrough modules (`virgl.wasm`, `kwvk-naga.wasm`) **Wasm-less** via **`f4ah6o/unwasm` Split-ESM JavaScript**
+(`docs/vendor/unwasm-*/`), without shipping those `.wasm` binaries to GitHub Pages and without requiring WebAssembly JSPI.
 (For SDK compatibility, `docs/aot-host.mjs` wraps loaded Split-ESM modules in a minimal 8-byte empty `WebAssembly.Module` shim and `WebAssembly.Global` export wrappers; no Wasm kernel or compositor bytecode is executed.)
 
 - **Intentional opt-in Wasm demos**: Two features intentionally run WebAssembly on demand:
@@ -78,7 +78,7 @@ The [Side by Side (Wasm-less) demo](https://f4ah6o.github.io/moon-linux/sidebysi
 adapts [michidk/sidebyside](https://github.com/michidk/sidebyside) (MIT / Apache-2.0) to run
 Firefox, Chromium, Epiphany, Firefox ESR, and NetSurf side by side in the browser **without
 executing any `.wasm` binaries**: both the Linux 7.x kernel (`unkernel.wasm`) and the Wayland
-compositor (`wland.wasm`) are AOT-transpiled via `f4ah6o/wasm2moon` into Pure MoonBit Split-ESM
+compositor (`wland.wasm`) are AOT-transpiled via `f4ah6o/unwasm` into Pure MoonBit Split-ESM
 JavaScript, and nixpkgs NAR decompression uses pure-JavaScript `fzstd`. See
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full third-party license and source notices.
 

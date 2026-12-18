@@ -15,30 +15,30 @@ const unkernelSmpWasmPath = fileURLToPath(new URL("dist/unkernel-smp.wasm", pack
 const virglWasmPath = fileURLToPath(new URL("dist/virgl.wasm", packageDir));
 const kwvkNagaWasmPath = fileURLToPath(new URL("dist/kwvk-naga.wasm", packageDir));
 const vendorDir = new URL("../../docs/vendor/unkernel/", import.meta.url);
-const kernelOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-kernel/", import.meta.url));
-const kernelSmpOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-kernel-smp/", import.meta.url));
-const virglOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-virgl/", import.meta.url));
-const kwvkNagaOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-kwvk-naga/", import.meta.url));
+const kernelOutDir = fileURLToPath(new URL("../../docs/vendor/unwasm-kernel/", import.meta.url));
+const kernelSmpOutDir = fileURLToPath(new URL("../../docs/vendor/unwasm-kernel-smp/", import.meta.url));
+const virglOutDir = fileURLToPath(new URL("../../docs/vendor/unwasm-virgl/", import.meta.url));
+const kwvkNagaOutDir = fileURLToPath(new URL("../../docs/vendor/unwasm-kwvk-naga/", import.meta.url));
 
-const aotWorkDir = process.env.WASM2MOON_AOT_DIR
-  ? resolve(process.env.WASM2MOON_AOT_DIR)
+const aotWorkDir = process.env.UNWASM_AOT_DIR
+  ? resolve(process.env.UNWASM_AOT_DIR)
   : resolve(repoRoot, "_build/pages-kernel-aot");
-const smpAotWorkDir = process.env.WASM2MOON_SMP_AOT_DIR
-  ? resolve(process.env.WASM2MOON_SMP_AOT_DIR)
+const smpAotWorkDir = process.env.UNWASM_SMP_AOT_DIR
+  ? resolve(process.env.UNWASM_SMP_AOT_DIR)
   : resolve(repoRoot, "_build/pages-kernel-smp-aot");
-const virglAotWorkDir = process.env.WASM2MOON_VIRGL_AOT_DIR
-  ? resolve(process.env.WASM2MOON_VIRGL_AOT_DIR)
+const virglAotWorkDir = process.env.UNWASM_VIRGL_AOT_DIR
+  ? resolve(process.env.UNWASM_VIRGL_AOT_DIR)
   : resolve(repoRoot, "_build/pages-virgl-aot");
-const kwvkNagaAotWorkDir = process.env.WASM2MOON_KWVK_NAGA_AOT_DIR
-  ? resolve(process.env.WASM2MOON_KWVK_NAGA_AOT_DIR)
+const kwvkNagaAotWorkDir = process.env.UNWASM_KWVK_NAGA_AOT_DIR
+  ? resolve(process.env.UNWASM_KWVK_NAGA_AOT_DIR)
   : resolve(repoRoot, "_build/pages-kwvk-naga-aot");
 
 const wlandPkgDir = new URL("./wland/", nodeModulesDir);
 const wlandWasmPath = fileURLToPath(new URL("dist/wland.wasm", wlandPkgDir));
 const wlandVendorDir = new URL("../../docs/vendor/wland/", import.meta.url);
-const wlandOutDir = fileURLToPath(new URL("../../docs/vendor/wasm2moon-wland/", import.meta.url));
-const wlandAotDir = process.env.WASM2MOON_WLAND_AOT_DIR
-  ? resolve(process.env.WASM2MOON_WLAND_AOT_DIR)
+const wlandOutDir = fileURLToPath(new URL("../../docs/vendor/unwasm-wland/", import.meta.url));
+const wlandAotDir = process.env.UNWASM_WLAND_AOT_DIR
+  ? resolve(process.env.UNWASM_WLAND_AOT_DIR)
   : resolve(repoRoot, "_build/pages-wland-aot");
 
 const fzstdPkgDir = new URL("./fzstd/", nodeModulesDir);
@@ -57,7 +57,7 @@ const closuresVendorDir = new URL("../../docs/vendor/closures/", import.meta.url
 
 const aotHostAbsPath = fileURLToPath(new URL("../../docs/aot-host.mjs", import.meta.url));
 
-async function bindWasm2MoonHostInDir(dirPath) {
+async function bindUnwasmHostInDir(dirPath) {
   let entries;
   try {
     entries = await readdir(dirPath, { withFileTypes: true });
@@ -68,17 +68,17 @@ async function bindWasm2MoonHostInDir(dirPath) {
   for (const entry of entries) {
     const fullPath = resolve(dirPath, entry.name);
     if (entry.isDirectory()) {
-      patched += await bindWasm2MoonHostInDir(fullPath);
+      patched += await bindUnwasmHostInDir(fullPath);
       continue;
     }
     if (!entry.isFile() || !entry.name.endsWith(".mjs")) continue;
     const src = await readFile(fullPath, "utf8");
-    if (!src.includes("WebAssembly") || src.includes("__getWasm2MoonHostApi")) continue;
+    if (!src.includes("WebAssembly") || src.includes("__getUnwasmHostApi")) continue;
     const rel = relative(dirname(fullPath), aotHostAbsPath).split("\\").join("/");
     const importSpec = rel.startsWith(".") ? rel : `./${rel}`;
     const prelude =
-      `import { getWasm2MoonHostApi as __getWasm2MoonHostApi } from ${JSON.stringify(importSpec)};\n` +
-      `const WebAssembly = __getWasm2MoonHostApi();\n`;
+      `import { getUnwasmHostApi as __getUnwasmHostApi } from ${JSON.stringify(importSpec)};\n` +
+      `const WebAssembly = __getUnwasmHostApi();\n`;
     const out = src.startsWith("#!")
       ? `${src.slice(0, src.indexOf("\n") + 1)}${prelude}${src.slice(src.indexOf("\n") + 1)}`
       : `${prelude}${src}`;
@@ -97,14 +97,14 @@ async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode
   }
 
   if (!hasPrebuilt) {
-    console.log(`[stage-pages] Transpiling ${label} with wasm2moon -> ${aotDir}`);
+    console.log(`[stage-pages] Transpiling ${label} with unwasm -> ${aotDir}`);
     execFileSync(
       "moon",
       ["run", "cmd/aot-build", "--target", "native", "--release", "--", wasmPath, aotDir, ...extraArgs],
       { cwd: repoRoot, stdio: "inherit" },
     );
   } else {
-    console.log(`[stage-pages] Reusing pre-transpiled ${label} wasm2moon AOT project at ${aotDir}`);
+    console.log(`[stage-pages] Reusing pre-transpiled ${label} unwasm AOT project at ${aotDir}`);
   }
 
   console.log(`[stage-pages] Building ${mode === "async" ? "Async" : "Sync"} Split-ESM ${label} bundle -> ${outDir}`);
@@ -123,13 +123,13 @@ async function transpileSplitEsm({ label, wasmPath, aotDir, envVar, outDir, mode
   execFileSync(
     "moon",
     ["run", "tools/minify_js", "--target", "native", "--release", "--", outDir],
-    { cwd: resolve(repoRoot, "deps/wasm2moon"), stdio: "inherit" },
+    { cwd: resolve(repoRoot, ".mooncakes/f4ah6o/unwasm"), stdio: "inherit" },
   );
   return true;
 }
 
 // 1. Stage unkernel JS host drivers & licenses WITHOUT any .wasm binaries
-//    (browser demos execute the wasm2moon-transpiled Split-ESM bundles instead).
+//    (browser demos execute the unwasm-transpiled Split-ESM bundles instead).
 const image = await verifiedAlpineImage();
 await rm(vendorDir, { recursive: true, force: true });
 await mkdir(vendorDir, { recursive: true });
@@ -140,11 +140,11 @@ for (const name of ["dist", "LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"]) {
   });
 }
 await cp(image, new URL("alpine.erofs", vendorDir));
-const patchedUnkernel = await bindWasm2MoonHostInDir(fileURLToPath(new URL("dist/", vendorDir)));
-console.log(`[stage-pages] Bound Wasm-less wasm2moon host API in ${patchedUnkernel} unkernel ESM file(s)`);
+const patchedUnkernel = await bindUnwasmHostInDir(fileURLToPath(new URL("dist/", vendorDir)));
+console.log(`[stage-pages] Bound Wasm-less unwasm host API in ${patchedUnkernel} unkernel ESM file(s)`);
 
 // 2. Stage wland JS client, guest ARM64 relay (wlandr), and LICENSE WITHOUT wland.wasm
-//    (the browser Wayland compositor executes via wasm2moon Sync Split-ESM instead).
+//    (the browser Wayland compositor executes via unwasm Sync Split-ESM instead).
 await rm(wlandVendorDir, { recursive: true, force: true });
 await mkdir(wlandVendorDir, { recursive: true });
 for (const name of ["dist", "LICENSE"]) {
@@ -155,8 +155,8 @@ for (const name of ["dist", "LICENSE"]) {
 }
 const wlandrBr = await readFile(new URL("dist/wlandr-linux-arm64.br", wlandPkgDir));
 await writeFile(new URL("wlandr", wlandVendorDir), brotliDecompressSync(wlandrBr));
-const patchedWland = await bindWasm2MoonHostInDir(fileURLToPath(new URL("dist/", wlandVendorDir)));
-console.log(`[stage-pages] Bound Wasm-less wasm2moon host API in ${patchedWland} wland ESM file(s)`);
+const patchedWland = await bindUnwasmHostInDir(fileURLToPath(new URL("dist/", wlandVendorDir)));
+console.log(`[stage-pages] Bound Wasm-less unwasm host API in ${patchedWland} wland ESM file(s)`);
 
 // 3. Stage pure-JS fzstd (MIT) for Wasm-less Zstandard NAR decompression.
 await rm(fzstdVendorDir, { recursive: true, force: true });
@@ -179,12 +179,12 @@ for (const [file, expectedSha256] of Object.entries(SIDEBYSIDE_CLOSURES)) {
   await writeFile(new URL(file, closuresVendorDir), bytes);
 }
 
-// 5. Transpile unkernel.wasm via f4ah6o/wasm2moon (Pure MoonBit) -> Async Split-ESM JS.
+// 5. Transpile unkernel.wasm via f4ah6o/unwasm (Pure MoonBit) -> Async Split-ESM JS.
 await transpileSplitEsm({
   label: "Linux 7.x kernel",
   wasmPath: unkernelWasmPath,
   aotDir: aotWorkDir,
-  envVar: "WASM2MOON_AOT_DIR",
+  envVar: "UNWASM_AOT_DIR",
   outDir: kernelOutDir,
   mode: "async",
   includeCustomSections: true,
@@ -196,20 +196,20 @@ await transpileSplitEsm({
   label: "Linux 7.x SMP kernel",
   wasmPath: unkernelSmpWasmPath,
   aotDir: smpAotWorkDir,
-  envVar: "WASM2MOON_SMP_AOT_DIR",
+  envVar: "UNWASM_SMP_AOT_DIR",
   outDir: kernelSmpOutDir,
   mode: "async",
   includeCustomSections: true,
   extraArgs: ["--fast-memory", "--override", ".La64.jit.*,.Lemu.jitcore.*", "--drop-overridden"],
 });
 
-// 6. Transpile wland.wasm via f4ah6o/wasm2moon (Pure MoonBit) -> Sync Split-ESM JS.
+// 6. Transpile wland.wasm via f4ah6o/unwasm (Pure MoonBit) -> Sync Split-ESM JS.
 await transpileSplitEsm({
   label: "wland Wayland compositor",
   extraArgs: ["--fast-memory"],
   wasmPath: wlandWasmPath,
   aotDir: wlandAotDir,
-  envVar: "WASM2MOON_WLAND_AOT_DIR",
+  envVar: "UNWASM_WLAND_AOT_DIR",
   outDir: wlandOutDir,
   mode: "sync",
 });
@@ -220,7 +220,7 @@ await transpileSplitEsm({
   extraArgs: ["--fast-memory"],
   wasmPath: virglWasmPath,
   aotDir: virglAotWorkDir,
-  envVar: "WASM2MOON_VIRGL_AOT_DIR",
+  envVar: "UNWASM_VIRGL_AOT_DIR",
   outDir: virglOutDir,
   mode: "sync",
 });
@@ -231,7 +231,7 @@ await transpileSplitEsm({
   extraArgs: ["--fast-memory"],
   wasmPath: kwvkNagaWasmPath,
   aotDir: kwvkNagaAotWorkDir,
-  envVar: "WASM2MOON_KWVK_NAGA_AOT_DIR",
+  envVar: "UNWASM_KWVK_NAGA_AOT_DIR",
   outDir: kwvkNagaOutDir,
   mode: "sync",
 });
