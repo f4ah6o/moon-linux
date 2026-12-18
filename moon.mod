@@ -15,5 +15,5 @@ preferred_target = "wasm"
 description = "Pure MoonBit Linux machine runtime powered by unwasm AOT transpilation (Native & Split-ESM JS)"
 
 import {
-  "f4ah6o/unwasm@0.1.1",
+  "f4ah6o/unwasm@0.1.2",
 }
