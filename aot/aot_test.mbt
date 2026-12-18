@@ -48,7 +48,7 @@ fn read_le_i32(mem : FixedArray[Byte], off : Int32) -> Int32 {
 }
 
 ///|
-test "wasm2moon inspect_wasm and transpile_kernel end-to-end" {
+test "unwasm inspect_wasm and transpile_kernel end-to-end" {
   let summary = @aot.inspect_wasm(sample_wasm_bin())
   assert_true(summary.contains("defined_funcs=1"))
   assert_true(summary.contains("exports=1"))

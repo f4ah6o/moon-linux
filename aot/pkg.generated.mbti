@@ -2,7 +2,7 @@
 package "f4ah6o/moon-linux/aot"
 
 import {
-  "f4ah6o/wasm2moon",
+  "f4ah6o/unwasm",
   "moonbitlang/core/debug",
 }
 
@@ -51,11 +51,11 @@ pub const WASI_ENOENT : Int32 = 44
 
 pub const WASI_ESUCCESS : Int32 = 0
 
-pub fn emit_unkernel_boot_harness(String) -> Array[@wasm2moon.GeneratedFile]
+pub fn emit_unkernel_boot_harness(String) -> Array[@unwasm.GeneratedFile]
 
 pub fn inspect_wasm(Bytes) -> String raise AotError
 
-pub fn is_unkernel_module(@wasm2moon.WasmModule) -> Bool
+pub fn is_unkernel_module(@unwasm.WasmModule) -> Bool
 
 pub fn transpile_kernel(Bytes, config? : KernelAotConfig, force_boot_harness? : Bool) -> KernelAotBundle raise AotError
 
@@ -72,8 +72,8 @@ pub fn AotError::to_string(Self) -> String
 // Types and methods
 pub(all) struct KernelAotBundle {
   summary : String
-  stats : @wasm2moon.TranspileStats
-  files : Array[@wasm2moon.GeneratedFile]
+  stats : @unwasm.TranspileStats
+  files : Array[@unwasm.GeneratedFile]
   data_bin : Bytes?
   is_unkernel_kernel : Bool
 }
