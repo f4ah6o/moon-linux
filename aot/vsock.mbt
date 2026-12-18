@@ -85,7 +85,7 @@ pub struct VsockHost {
 
 ///|
 pub fn VsockHost::new(
-  runtime_label~ : String = "moon-linux Pure MoonBit AOT (wasm2moon)",
+  runtime_label~ : String = "moon-linux Pure MoonBit AOT (unwasm)",
 ) -> VsockHost {
   {
     rx_queue: [],

@@ -1,5 +1,5 @@
 ///|
-/// Portable WASI `wasi_snapshot_preview1` boot state for `wasm2moon`-transpiled
+/// Portable WASI `wasi_snapshot_preview1` boot state for `unwasm`-transpiled
 /// `unkernel` Linux kernels (shared across Native and JS/Wasm targets).
 ///
 /// Handles:

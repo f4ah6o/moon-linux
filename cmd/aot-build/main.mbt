@@ -208,7 +208,7 @@ fn main {
     )
     println("[moon-linux aot-build] Next steps:")
     println(
-      "  Native : WASM2MOON_OPT=-O2 python3 scripts/aot/build_split_native.py " +
+      "  Native : UNWASM_OPT=-O2 python3 scripts/aot/build_split_native.py " +
       out_dir,
     )
     println(
