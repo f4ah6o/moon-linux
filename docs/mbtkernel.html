@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>mbtkernel on wasm2moon unkernel — 3 層 unwasm 比較</title>
+  <title>mbtkernel on unwasm unkernel — 3 層 unwasm 比較</title>
   <link rel="stylesheet" href="./demos-common.css" />
   <style>
     .matrix-card {
@@ -223,13 +223,13 @@
       <a class="nav-back" href="./index.html">← Demo Catalog へ戻る</a>
       <div class="top-bar">
         <div>
-          <h1>mbtkernel on wasm2moon unkernel — 3 層 unwasm 比較</h1>
+          <h1>mbtkernel on unwasm unkernel — 3 層 unwasm 比較</h1>
           <p class="sub">
-            <a href="https://github.com/bobzhang/mbtkernel" target="_blank" rel="noopener">bobzhang/mbtkernel</a> のゼロディストロ Linux ＋ 未改変 Rust <code>moon</code> CLI ワークフローを、<code>wasm2moon</code> で unwasm 済みの Split-ESM Linux カーネル（Wasm API ゼロ・JSPI 不要）上で実行します。カーネルだけ unwasm（Mode B）と完全 Wasm ゼロ（Mode C）をこのタブ内で直接実測比較できます。
+            <a href="https://github.com/bobzhang/mbtkernel" target="_blank" rel="noopener">bobzhang/mbtkernel</a> のゼロディストロ Linux ＋ 未改変 Rust <code>moon</code> CLI ワークフローを、<code>unwasm</code> で AOT 変換済みの Split-ESM Linux カーネル（Wasm API ゼロ・JSPI 不要）上で実行します。カーネルだけ unwasm（Mode B）と完全 Wasm ゼロ（Mode C）をこのタブ内で直接実測比較できます。
           </p>
         </div>
         <div class="badges">
-          <span class="badge ok">Kernel: wasm2moon (Zero Wasm)</span>
+          <span class="badge ok">Kernel: unwasm (Zero Wasm)</span>
           <span class="badge blue" id="b-wasmgc">Wasm-GC: ...</span>
           <span class="badge purple" id="b-mode">Mode: ...</span>
         </div>
@@ -262,7 +262,7 @@
           </tr>
           <tr class="active-row">
             <td><strong>B. カーネルだけ unwasm（このページ）</strong></td>
-            <td><code>wasm2moon unkernel</code> (Split-ESM JS)</td>
+            <td><code>unwasm unkernel</code> (Split-ESM JS)</td>
             <td>ホスト <code>moonc.wasm</code> (Wasm-GC)</td>
             <td><code>--target js</code> / <code>wasm-gc</code></td>
             <td>コンパイラのみ（<strong>JSPI 不要</strong>）</td>
@@ -270,7 +270,7 @@
           </tr>
           <tr class="active-row">
             <td><strong>C. 完全 Wasm ゼロ（このページ）</strong></td>
-            <td><code>wasm2moon unkernel</code> (Split-ESM JS)</td>
+            <td><code>unwasm unkernel</code> (Split-ESM JS)</td>
             <td>ゲスト内 aarch64 <code>moonc</code></td>
             <td><code>--target js</code>（純 JS ホスト <code>node</code>）</td>
             <td><strong>ゼロ</strong>（<code>WebAssembly</code> 不使用）</td>
@@ -281,7 +281,7 @@
     </section>
 
     <div class="toolbar">
-      <button class="btn primary" id="btn-boot">wasm2moon Linux を起動</button>
+      <button class="btn primary" id="btn-boot">unwasm Linux を起動</button>
       <select class="select-ctrl" id="mode-select" aria-label="実行モード">
         <option value="hybrid">Mode B: Kernel unwasm + ホスト moonc.wasm (JSPI 不要)</option>
         <option value="wasmless">Mode C: 完全 Wasm ゼロ (ゲスト aarch64 moonc + --target js)</option>
@@ -307,7 +307,7 @@
 
       <section class="pane">
         <div class="pane-head">
-          <span>ゲスト Linux 実行ログ（wasm2moon unkernel）</span>
+          <span>ゲスト Linux 実行ログ（unwasm unkernel）</span>
           <button class="btn ghost" id="btn-clear" style="padding:0.2rem 0.55rem;font-size:0.74rem;">クリア</button>
         </div>
         <div class="pane-body" style="padding-bottom:0.4rem;">

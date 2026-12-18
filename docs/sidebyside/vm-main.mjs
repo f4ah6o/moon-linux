@@ -1,10 +1,10 @@
 // One Side by Side VM frame (Wasm-less):
-//   - Linux 7.x kernel via f4ah6o/wasm2moon Async Split-ESM (no unkernel.wasm, no JSPI)
-//   - Wayland compositor (wland) via f4ah6o/wasm2moon Sync Split-ESM (no wland.wasm)
+//   - Linux 7.x kernel via f4ah6o/unwasm Async Split-ESM (no unkernel.wasm, no JSPI)
+//   - Wayland compositor (wland) via f4ah6o/unwasm Sync Split-ESM (no wland.wasm)
 //   - Zstandard NAR decompression via pure-JS fzstd (no zstddec.wasm)
 //
 // Adapted from michidk/sidebyside (MIT OR Apache-2.0, Copyright (c) 2026 Michael Lohr).
-import { installWasm2MoonRuntime, loadWasm2MoonKernel } from "../aot-host.mjs";
+import { installUnwasmRuntime, loadUnwasmKernel } from "../aot-host.mjs";
 import { BROWSERS, DEFAULT_RELAYS, flagError, flagLines } from "./browsers.mjs";
 import { connectControl } from "./control.mjs";
 import { attachDesktop, sessionEnv, startRelay } from "./gui.mjs";
@@ -284,10 +284,10 @@ async function main() {
     throw new Error("Browser does not support BigInt (required for 64-bit Linux kernel execution)");
   }
 
-  installWasm2MoonRuntime();
+  installUnwasmRuntime();
 
   const sdkPromise = import(new URL("../vendor/unkernel/dist/web.mjs", import.meta.url).href);
-  const kernelPromise = loadWasm2MoonKernel(new URL("../vendor/wasm2moon-kernel/", import.meta.url));
+  const kernelPromise = loadUnwasmKernel(new URL("../vendor/unwasm-kernel/", import.meta.url));
   const manifestPromise = fetch(new URL(`../vendor/closures/${browser.id}.json`, import.meta.url)).then((r) => {
     if (!r.ok) throw new Error(`Failed to load closure manifest (${r.status})`);
     return r.json();
@@ -299,7 +299,7 @@ async function main() {
 
   progress(2);
   step(`${browser.label} (${browser.engine}) → ${url}`);
-  step("Wasm-less stack: wasm2moon Linux 7.x + wasm2moon wland + pure-JS fzstd");
+  step("Wasm-less stack: unwasm Linux 7.x + unwasm wland + pure-JS fzstd");
 
   const closure = await manifestPromise;
   const { store: paths } = closure;
@@ -318,10 +318,10 @@ async function main() {
   const bad = flags.map((f) => flagError(browser.flags.kind, f)).find(Boolean);
   if (bad) throw new Error(`flags: ${bad}`);
 
-  step("Loading wasm2moon Async Split-ESM Linux 7.x kernel (zero unkernel.wasm, no JSPI)");
+  step("Loading unwasm Async Split-ESM Linux 7.x kernel (zero unkernel.wasm, no JSPI)");
   const [sdk, kernel] = await Promise.all([sdkPromise, kernelPromise]);
 
-  step(`Booting Linux 7.x (${memoryMiB} MiB RAM) via wasm2moon`);
+  step(`Booting Linux 7.x (${memoryMiB} MiB RAM) via unwasm`);
   const net = new sdk.NetStack(sdk.wispBackend(relays));
   const booted = await sdk.createKernel({
     kernel,
@@ -377,7 +377,7 @@ async function main() {
     visibilityChanged();
   });
 
-  step("Starting Wayland relay (wlandr) + wasm2moon wland compositor");
+  step("Starting Wayland relay (wlandr) + unwasm wland compositor");
   await Promise.all([startRelay(booted, await relayPromise), systemFiles(booted, paths)]);
   progress(15);
 
