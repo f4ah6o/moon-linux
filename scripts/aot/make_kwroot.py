@@ -80,7 +80,7 @@ def main():
                 'NAME="MoonLinux AOT"\n'
                 "ID=moonlinux\n"
                 'VERSION_ID="0.2"\n'
-                'PRETTY_NAME="MoonLinux AOT (Pure MoonBit wasm2moon)"\n'
+                'PRETTY_NAME="MoonLinux AOT (Pure MoonBit unwasm)"\n'
             )
         with open(os.path.join(root, "etc/hostname"), "w", encoding="utf-8") as f:
             f.write("moon-linux\n")

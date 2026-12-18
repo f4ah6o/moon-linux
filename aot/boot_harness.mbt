@@ -1,11 +1,11 @@
 ///|
-/// Emits a self-contained native `cmd/boot/` harness for `wasm2moon`-transpiled
+/// Emits a self-contained native `cmd/boot/` harness for `unwasm`-transpiled
 /// `unkernel` Linux kernels, ready to be linked with `scripts/aot/build_split_native.py`.
 
 ///|
 pub fn emit_unkernel_boot_harness(
   mod_name : String,
-) -> Array[@w2m.GeneratedFile] {
+) -> Array[@unwasm.GeneratedFile] {
   [
     { path: "cmd/boot/moon.pkg", content: boot_moon_pkg(mod_name), },
     { path: "cmd/boot/main.mbt", content: boot_main_mbt(), },
@@ -788,7 +788,7 @@ fn boot_vsock_mbt() -> String {
     #|      if dst_port == 1002 {
     #|        let pages = rt.mem.size()
     #|        let mib = (pages * 64) / 1024
-    #|        let msg = "moon-linux Pure MoonBit AOT (wasm2moon)\nmem_pages=\{pages} (\{mib} MiB)\nservices=1000:echo,1001:moon-crc32,1002:moon-info,1003:moon-rle\n"
+    #|        let msg = "moon-linux Pure MoonBit AOT (unwasm)\nmem_pages=\{pages} (\{mib} MiB)\nservices=1000:echo,1001:moon-crc32,1002:moon-info,1003:moon-rle\n"
     #|        self.enqueue_pkt(rt, src_port, dst_port, VSOCK_OP_RW, 0, 0, ascii_bytes(msg))
     #|        self.enqueue_pkt(rt, src_port, dst_port, VSOCK_OP_SHUTDOWN, VSOCK_SHUTDOWN_SEND | VSOCK_SHUTDOWN_RCV, 0, b"")
     #|        conn.closed = true

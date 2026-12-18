@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Split-object native builder for wasm2moon-generated moon-linux projects
+Split-object native builder for unwasm-generated moon-linux projects
 (e.g., 15,849-function unkernel-up.wasm).
 
 Compiles each `chunk_NNN` independently to a standalone `.o` via
@@ -10,7 +10,7 @@ with `cmd/boot` into a single native `moon-linux` executable.
 
 Environment variables:
   MOON_HOME      MoonBit toolchain root (default: ~/.moon)
-  WASM2MOON_OPT  C optimization flag (default: -O1, recommended: -O2)
+  UNWASM_OPT  C optimization flag (default: -O1, recommended: -O2)
 """
 
 import glob
@@ -26,7 +26,7 @@ MOON_HOME = os.environ.get("MOON_HOME", os.path.expanduser("~/.moon"))
 MOONC = os.path.join(MOON_HOME, "bin", "moonc")
 MOON_INCLUDE = os.path.join(MOON_HOME, "include")
 MOON_LIB = os.path.join(MOON_HOME, "lib")
-OPT_LEVEL = os.environ.get("WASM2MOON_OPT", "-O2")
+OPT_LEVEL = os.environ.get("UNWASM_OPT", os.environ.get("WASM2MOON_OPT", "-O2"))
 CORE_PKGS = [
     "builtin", "int", "int64", "uint", "uint64", "float", "double", "ref",
 ]

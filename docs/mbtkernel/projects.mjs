@@ -1,5 +1,5 @@
 /**
- * Sample MoonBit projects (MoonBit v1.0 syntax) for the wasm2moon unkernel
+ * Sample MoonBit projects (MoonBit v1.0 syntax) for the unwasm unkernel
  * mbtkernel playground and live comparison.
  */
 
@@ -35,7 +35,7 @@ test "fib sequence" {
     "cmd/main/moon.pkg": `import {\n  "demo/hello" @lib,\n}\n\npkgtype(kind: "executable")\n`,
     "cmd/main/main.mbt": `///|
 fn main {
-  println(@lib.greet("MoonBit on wasm2moon unkernel"))
+  println(@lib.greet("MoonBit on unwasm unkernel"))
 }
 `,
   },

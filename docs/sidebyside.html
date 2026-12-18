@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Side by Side (Wasm-less via wasm2moon) — moon-linux</title>
+  <title>Side by Side (Wasm-less via unwasm) — moon-linux</title>
   <link rel="stylesheet" href="./demos-common.css" />
   <style>
     body { display: flex; flex-direction: column; min-height: 100vh; }
@@ -256,7 +256,7 @@
         <a class="btn ghost" href="./index.html" style="padding:.28rem .6rem;font-size:.75rem;">← カタログ</a>
         <h1>Side by Side (Wasm-less)</h1>
         <span class="badge ok">Zero .wasm</span>
-        <span class="badge purple">wasm2moon Linux 7.x + wland</span>
+        <span class="badge purple">unwasm Linux 7.x + wland</span>
         <span class="badge blue">Pure-JS fzstd</span>
       </div>
       <div class="badges">
@@ -292,11 +292,11 @@
         <p>
           <a href="https://michidk.github.io/sidebyside/" target="_blank" rel="noopener">michidk/sidebyside</a>
           と同じ構成（Firefox / Chromium / Epiphany / Firefox ESR / NetSurf の本物の Linux デスクトップブラウザ）を、
-          <code>f4ah6o/wasm2moon</code> によって <strong>.wasm を一切実行せず</strong> ブラウザ内で動かします。
+          <code>f4ah6o/unwasm</code> によって <strong>.wasm を一切実行せず</strong> ブラウザ内で動かします。
         </p>
         <div class="stack-pills">
-          <span class="badge ok">Linux 7.x: wasm2moon Async Split-ESM (No JSPI)</span>
-          <span class="badge purple">Wayland Compositor (wland): wasm2moon Sync Split-ESM</span>
+          <span class="badge ok">Linux 7.x: unwasm Async Split-ESM (No JSPI)</span>
+          <span class="badge purple">Wayland Compositor (wland): unwasm Sync Split-ESM</span>
           <span class="badge blue">NAR Zstd: fzstd Pure JS</span>
         </div>
         <p style="font-size:.8rem;">
@@ -500,7 +500,7 @@
 
         const stats = document.createElement("span");
         stats.className = "pane-stats";
-        stats.textContent = "Booting wasm2moon VM...";
+        stats.textContent = "Booting unwasm VM...";
         statsEls.set(id, stats);
 
         const actions = document.createElement("div");
@@ -592,7 +592,7 @@
           ta.value = text;
           ta.setAttribute("readonly", "");
           ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
-          document.body.append(ta);
+          document.body.appendChild(ta);
           ta.focus();
           ta.select();
           ok = document.execCommand("copy");
@@ -747,7 +747,7 @@
         updateToolbar();
       } else if (data.type === "ready") {
         const el = statsEls.get(data.browser);
-        if (el && el.textContent.startsWith("Booting")) el.textContent = "Running (wasm2moon)";
+        if (el && el.textContent.startsWith("Booting")) el.textContent = "Running (unwasm)";
       }
     });
 

@@ -1,6 +1,6 @@
 ///|
 /// Real MoonBit host-command exports invoked directly from inside the live Linux 7.x
-/// kernel (`wasm2moon` Split-ESM / `unkernel`) via `createKernel({ shm: true, commands })` over AF_VSOCK.
+/// kernel (`unwasm` Split-ESM / `unkernel`) via `createKernel({ shm: true, commands })` over AF_VSOCK.
 
 ///|
 /// Real 41-byte WebAssembly module: (module (func (export "main") (result i32) (i32.const 42)))
@@ -140,16 +140,16 @@ pub fn demo_k3s_snapshot_info() -> String {
 }
 
 ///|
-/// Transpiles the sample Wasm pod into Pure MoonBit source via `f4ah6o/wasm2moon`
+/// Transpiles the sample Wasm pod into Pure MoonBit source via `f4ah6o/unwasm`
 /// right inside the browser/JS demo bundle.
 pub fn demo_transpile_wasm_pod() -> String {
   let bundle = @aot.transpile_wasm_module(
     sample_wasm_pod(),
     mod_name="f4ah6o/moon-wasm-pod-aot",
   ) catch {
-    err => return "wasm2moon error: " + err.to_string()
+    err => return "unwasm error: " + err.to_string()
   }
-  "wasm2moon AOT: " +
+  "unwasm AOT: " +
   bundle.summary +
   " -> " +
   bundle.files.length().to_string() +

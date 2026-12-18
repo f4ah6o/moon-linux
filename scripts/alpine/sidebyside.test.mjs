@@ -11,7 +11,7 @@ import {
 } from "../../docs/sidebyside/browsers.mjs";
 import { checkHash, nix32Decode, parseListing, parseNar } from "../../docs/sidebyside/nar.mjs";
 import { decodeFrames, encodeFrame } from "../../docs/sidebyside/ws.mjs";
-import { createWasm2MoonModule, instantiateWasm2MoonModule } from "../../docs/aot-host.mjs";
+import { createUnwasmModule, instantiateUnwasmModule } from "../../docs/aot-host.mjs";
 
 function narStr(s) {
   const bytes = typeof s === "string" ? new TextEncoder().encode(s) : s;
@@ -123,7 +123,7 @@ test("sidebyside WebSocket frame codec round-trip", () => {
   assert.equal(rest.length, 0);
 });
 
-test("aot-host supports synchronous wasm2moon Split-ESM modules with env_* imports and internal memory (wland path)", async () => {
+test("aot-host supports synchronous unwasm Split-ESM modules with env_* imports and internal memory (wland path)", async () => {
   let calledWith = null;
   const splitIndex = {
     ASYNC_MODE: false,
@@ -145,8 +145,8 @@ test("aot-host supports synchronous wasm2moon Split-ESM modules with env_* impor
     },
   };
 
-  const mod = createWasm2MoonModule({ splitIndex });
-  const { exports } = await instantiateWasm2MoonModule(mod, {
+  const mod = createUnwasmModule({ splitIndex });
+  const { exports } = await instantiateUnwasmModule(mod, {
     env: {
       js_notify(x) {
         calledWith = x;
@@ -219,11 +219,11 @@ test("fetch-nar avoids iOS Web Worker crashes with in-thread fzstd fallback and 
   assert.match(fetchNarSrc, /e\?\.message \|\| e\?\.type \|\| "worker error"/);
 });
 
-test("gui preloads wasm2moon-wland and vm-main logs boot-watch progress and wlandr.log", async () => {
+test("gui preloads unwasm-wland and vm-main logs boot-watch progress and wlandr.log", async () => {
   const guiSrc = await readFile(new URL("../../docs/sidebyside/gui.mjs", import.meta.url), "utf8");
   const vmMain = await readFile(new URL("../../docs/sidebyside/vm-main.mjs", import.meta.url), "utf8");
 
-  assert.match(guiSrc, /const wlandAssets = preloadWasm2MoonWland\(\);/);
+  assert.match(guiSrc, /const wlandAssets = preloadUnwasmWland\(\);/);
   assert.match(guiSrc, /Wayland relay connected to host compositor/);
   assert.match(guiSrc, /Wayland windows:/);
   assert.match(vmMain, /\[boot-watch\]/);
@@ -294,7 +294,7 @@ test("build_split_js.py patches Memory::fill and Memory::copy with unsigned 32-b
 });
 
 test("emitter_rt.mbt handles 2048 MiB end boundary in Memory::fill and mem_addr", async () => {
-  const rtSrc = await readFile(new URL("../../deps/wasm2moon/emitter_rt.mbt", import.meta.url), "utf8");
+  const rtSrc = await readFile(new URL("../../.mooncakes/f4ah6o/unwasm/emitter_rt.mbt", import.meta.url), "utf8");
   assert.match(rtSrc, /if sum > 0x7FFFFFF[0F]UL/);
   assert.match(rtSrc, /if d_u \+ n_u > self\.byte_len\.to_uint64\(\)/);
 });

@@ -1,5 +1,5 @@
 ///|
-/// Unified `wasm2moon` AOT transpilation pipeline integrated into `moon-linux`.
+/// Unified `unwasm` AOT transpilation pipeline integrated into `moon-linux`.
 /// Decodes WebAssembly modules (including `unkernel-up.wasm` Linux 7.x kernels)
 /// and emits multi-package Pure MoonBit projects + optional `cmd/boot/` native
 /// boot harness wired to `kwblk` and `AF_VSOCK` (`moon-echo`, `moon-crc32`,
@@ -51,8 +51,8 @@ pub fn KernelAotConfig::default(
 ///|
 pub(all) struct KernelAotBundle {
   summary : String
-  stats : @w2m.TranspileStats
-  files : Array[@w2m.GeneratedFile]
+  stats : @unwasm.TranspileStats
+  files : Array[@unwasm.GeneratedFile]
   data_bin : Bytes?
   is_unkernel_kernel : Bool
 }
@@ -60,7 +60,7 @@ pub(all) struct KernelAotBundle {
 ///|
 /// Returns true if the decoded Wasm module looks like an `unkernel` Linux kernel
 /// (imports from `"unkernel"` or exports `kw_abi_version` / `ret_from_fork`).
-pub fn is_unkernel_module(m : @w2m.WasmModule) -> Bool {
+pub fn is_unkernel_module(m : @unwasm.WasmModule) -> Bool {
   for imp in m.imports {
     if imp.module_name == "unkernel" {
       return true
@@ -77,15 +77,15 @@ pub fn is_unkernel_module(m : @w2m.WasmModule) -> Bool {
 ///|
 /// Decodes a WebAssembly binary and returns a concise structural summary.
 pub fn inspect_wasm(wasm_bytes : Bytes) -> String raise AotError {
-  let m = @w2m.decode(wasm_bytes) catch {
-    @w2m.DecodeError::DecodeError(msg) => raise AotError::DecodeFailed(msg)
+  let m = @unwasm.decode(wasm_bytes) catch {
+    @unwasm.DecodeError::DecodeError(msg) => raise AotError::DecodeFailed(msg)
   }
-  @w2m.summarize(m)
+  @unwasm.summarize(m)
 }
 
 ///|
 /// Transpiles a WebAssembly binary (e.g. `unkernel-up.wasm`) into a Pure MoonBit
-/// multi-package project using `f4ah6o/wasm2moon`. When `config.emit_boot_harness`
+/// multi-package project using `f4ah6o/unwasm`. When `config.emit_boot_harness`
 /// is true and the module is an `unkernel` kernel (or explicitly requested via
 /// `force_boot_harness`), also attaches `cmd/boot/` (`main.mbt`, `vsock.mbt`,
 /// `kwblk.mbt`, `ffi.c`, `moon.pkg`).
@@ -94,12 +94,12 @@ pub fn transpile_kernel(
   config~ : KernelAotConfig = KernelAotConfig::default(),
   force_boot_harness~ : Bool = false,
 ) -> KernelAotBundle raise AotError {
-  let m = @w2m.decode(wasm_bytes) catch {
-    @w2m.DecodeError::DecodeError(msg) => raise AotError::DecodeFailed(msg)
+  let m = @unwasm.decode(wasm_bytes) catch {
+    @unwasm.DecodeError::DecodeError(msg) => raise AotError::DecodeFailed(msg)
   }
-  let summary = @w2m.summarize(m)
+  let summary = @unwasm.summarize(m)
   let is_unkernel = is_unkernel_module(m)
-  let w2m_cfg : @w2m.TranspileConfig = {
+  let unwasm_cfg : @unwasm.TranspileConfig = {
     mod_name: config.mod_name,
     chunk_size: config.chunk_size,
     external_data_threshold: config.external_data_threshold,
@@ -108,11 +108,11 @@ pub fn transpile_kernel(
     drop_overridden_bodies: config.drop_overridden_bodies,
     fast_memory: config.fast_memory,
   }
-  let out = @w2m.transpile(m, w2m_cfg) catch {
-    @w2m.TranspileError::TranspileError(msg) =>
+  let out = @unwasm.transpile(m, unwasm_cfg) catch {
+    @unwasm.TranspileError::TranspileError(msg) =>
       raise AotError::TranspileFailed(msg)
   }
-  let files : Array[@w2m.GeneratedFile] = []
+  let files : Array[@unwasm.GeneratedFile] = []
   for f in out.files {
     files.push(f)
   }

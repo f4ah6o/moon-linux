@@ -1,9 +1,9 @@
 /**
- * mbtkernel on wasm2moon unkernel — Browser Playground & Live Comparison
+ * mbtkernel on unwasm unkernel — Browser Playground & Live Comparison
  *
  * Runs the upstream bobzhang/mbtkernel MoonBit workflow (zero-distro Linux +
  * unmodified Rust `moon` CLI + MoonBit core stdlib) on top of moon-linux's
- * Wasm-less `wasm2moon` Split-ESM Linux kernel (zero kernel WebAssembly API,
+ * Wasm-less `unwasm` Split-ESM Linux kernel (zero kernel WebAssembly API,
  * zero JSPI).
  *
  * Assets (runtime-base.tar.gz, core-bundle.tar.gz, moonc.wasm, moonc-aarch64.gz)
@@ -11,7 +11,7 @@
  * without duplicating upstream binaries into this repository.
  */
 
-import { installWasm2MoonRuntime, loadWasm2MoonKernel } from "../aot-host.mjs";
+import { installUnwasmRuntime, loadUnwasmKernel } from "../aot-host.mjs";
 import { buildTar, extractTarGzToMemoryFs, fetchBytesWithRetry, gunzip } from "./tar.mjs";
 import {
   COMPARE_TASKS,
@@ -224,13 +224,13 @@ async function bootKernel() {
   const tTotal = performance.now();
 
   try {
-    installWasm2MoonRuntime();
-    setStatus("Loading wasm2moon Split-ESM Linux kernel (zero .wasm, no JSPI)...");
+    installUnwasmRuntime();
+    setStatus("Loading unwasm Split-ESM Linux kernel (zero .wasm, no JSPI)...");
 
     const prefetchNative = currentMode === "wasmless" || !detectWasmGcSupport();
     const [loadedSdk, kernelMod, runtimeGz, coreGz, prefetchedNativeGz] = await Promise.all([
       import("../vendor/unkernel/dist/web.mjs"),
-      loadWasm2MoonKernel(new URL("../vendor/wasm2moon-kernel/", import.meta.url)),
+      loadUnwasmKernel(new URL("../vendor/unwasm-kernel/", import.meta.url)),
       fetchBytesWithProgress(`${ASSET_BASE}runtime-base.tar.gz`, "Rust moon + glibc"),
       fetchBytesWithProgress(`${ASSET_BASE}core-bundle.tar.gz`, "MoonBit core stdlib"),
       prefetchNative
@@ -268,7 +268,7 @@ async function bootKernel() {
       "/mnt/tmp": tmpFs,
     });
 
-    setStatus("Booting Linux kernel via wasm2moon Split-ESM (zero WebAssembly API)...");
+    setStatus("Booting Linux kernel via unwasm Split-ESM (zero WebAssembly API)...");
     const tBoot = performance.now();
     vm = await sdk.createKernel({
       kernel: kernelMod,
@@ -346,7 +346,7 @@ async function bootKernel() {
     });
     const bootMs = Math.round(performance.now() - tBoot);
 
-    setStatus("Wiring zero-distro glibc + Rust moon inside wasm2moon Linux...");
+    setStatus("Wiring zero-distro glibc + Rust moon inside unwasm Linux...");
     await vm.exec("sh", [
       "-c",
       `
@@ -377,12 +377,12 @@ EOF
     }
 
     const totalSec = ((performance.now() - tTotal) / 1000).toFixed(1);
-    setStatus(`Ready — wasm2moon Linux booted in ${bootMs} ms (setup ${totalSec} s)`);
+    setStatus(`Ready — unwasm Linux booted in ${bootMs} ms (setup ${totalSec} s)`);
     elBtnBoot.textContent = "Kernel Running ✓";
     setControlsEnabled(true);
 
     appendTerm(
-      `# wasm2moon Split-ESM Linux booted in ${bootMs} ms (zero kernel WebAssembly API, no JSPI)\n`,
+      `# unwasm Split-ESM Linux booted in ${bootMs} ms (zero kernel WebAssembly API, no JSPI)\n`,
       "meta-line",
     );
     await runGuestCommand("moon version --all", { mode: currentMode });
@@ -658,7 +658,7 @@ elBadgeWasmGc.className = hasGc ? "badge blue" : "badge warn";
 renderFileTabs();
 setControlsEnabled(false);
 appendTerm(
-  "# 「wasm2moon Linux を起動」を押すと、Wasm API ゼロの Split-ESM カーネル上で mbtkernel ワークフローを起動します。\n" +
+  "# 「unwasm Linux を起動」を押すと、Wasm API ゼロの Split-ESM カーネル上で mbtkernel ワークフローを起動します。\n" +
     "# アセットは bobzhang.github.io/mbtkernel/assets/ からオンデマンド取得されます。\n",
   "dim-line",
 );

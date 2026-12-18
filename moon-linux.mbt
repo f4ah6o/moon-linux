@@ -1,7 +1,7 @@
 ///|
-/// `moon-linux`: A portable Linux machine in MoonBit powered by `wasm2moon` AOT
+/// `moon-linux`: A portable Linux machine in MoonBit powered by `unwasm` AOT
 /// transpilation, combining:
-/// - `wasm2moon` AOT WebAssembly-to-Pure-MoonBit kernel transpilation (`aot/`)
+/// - `unwasm` AOT WebAssembly-to-Pure-MoonBit kernel transpilation (`aot/`)
 /// - Pure MoonBit `AF_VSOCK` & `kwblk` host runtime (Native + Split-ESM JS)
 /// - Paravirtualized offload over `kwshm` shared memory
 /// - `binfmt_wasm` direct Wasm execution bypassing CPU emulation
@@ -92,7 +92,7 @@ pub fn transpile_wasm_module(
 
 ///|
 pub fn new_vsock_host(
-  runtime_label~ : String = "moon-linux Pure MoonBit AOT (wasm2moon)",
+  runtime_label~ : String = "moon-linux Pure MoonBit AOT (unwasm)",
 ) -> @aot.VsockHost {
   @aot.VsockHost::new(runtime_label~)
 }

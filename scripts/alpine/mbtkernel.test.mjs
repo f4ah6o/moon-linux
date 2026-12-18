@@ -229,7 +229,7 @@ process.stdout.write("argv=" + process.argv[2] + "\\n");
   }
 });
 
-test("docs/index.html and docs/mbtkernel.html wire wasm2moon mbtkernel card and 3-layer comparison without copying upstream assets", async () => {
+test("docs/index.html and docs/mbtkernel.html wire unwasm mbtkernel card and 3-layer comparison without copying upstream assets", async () => {
   const indexHtml = await readFile(new URL("../../docs/index.html", import.meta.url), "utf8");
   const mbtHtml = await readFile(new URL("../../docs/mbtkernel.html", import.meta.url), "utf8");
   const appJs = await readFile(new URL("../../docs/mbtkernel/app.mjs", import.meta.url), "utf8");
@@ -247,7 +247,7 @@ test("docs/index.html and docs/mbtkernel.html wire wasm2moon mbtkernel card and 
   assert.match(mbtHtml, /Mode C/);
 
   assert.match(appJs, /https:\/\/bobzhang\.github\.io\/mbtkernel\/assets\//);
-  assert.match(appJs, /loadWasm2MoonKernel/);
+  assert.match(appJs, /loadUnwasmKernel/);
   assert.match(appJs, /worker:\s*false/);
   assert.match(appJs, /jit:\s*false/);
 

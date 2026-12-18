@@ -8,7 +8,7 @@ import { runExplorerPreset } from "../../docs/explorer-preset.mjs";
 import { binTop, processes } from "../../docs/explorer-queries.mjs";
 
 function useNodeAdapter(t) {
-  // Only swap the platform adapter to the staged (wasm2moon-bound) Node entry:
+  // Only swap the platform adapter to the staged (unwasm-bound) Node entry:
   // the kernel, 9P filesystem, vsock command protocol and MoonBit engine all run
   // without a browser, guest network, or native WebAssembly API.
   const web = new URL("../../docs/vendor/unkernel/dist/web.mjs", import.meta.url).href;

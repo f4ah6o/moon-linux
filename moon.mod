@@ -8,12 +8,12 @@ repository = "https://github.com/f4ah6o/moon-linux"
 
 license = "Apache-2.0"
 
-keywords = [ "linux", "wasm2moon", "aot", "unkernel", "moonbit" ]
+keywords = [ "linux", "unwasm", "aot", "unkernel", "moonbit" ]
 
 preferred_target = "wasm"
 
-description = "Pure MoonBit Linux machine runtime powered by wasm2moon AOT transpilation (Native & Split-ESM JS)"
+description = "Pure MoonBit Linux machine runtime powered by unwasm AOT transpilation (Native & Split-ESM JS)"
 
 import {
-  "f4ah6o/wasm2moon@0.1.0",
+  "f4ah6o/unwasm@0.1.1",
 }

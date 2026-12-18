@@ -14,7 +14,7 @@ This repository (`f4ah6o/moon-linux`, licensed under the Apache License, Version
   - Browser launch definitions, tuning flags, console parsers, and remote-control (CDP / WebDriver BiDi) protocol logic in `docs/sidebyside/`
   - Lazy `/nix/store` 9P filesystem (`store.mjs`), NAR/listing parser (`nar.mjs`), NAR fetcher (`fetch-nar.mjs`), and Wayland relay wiring (`gui.mjs`, `vm-main.mjs`)
   - Verified nixpkgs browser closure manifests in `docs/vendor/closures/*.json` (staged and SHA-256 verified at build time from `michidk/sidebyside@7a10909`)
-  - Adapted to run **Wasm-less** via `f4ah6o/wasm2moon` (Async Split-ESM Linux 7.x kernel + Sync Split-ESM `wland` compositor + pure-JS `fzstd` Zstandard decompression)
+  - Adapted to run **Wasm-less** via `f4ah6o/unwasm` (Async Split-ESM Linux 7.x kernel + Sync Split-ESM `wland` compositor + pure-JS `fzstd` Zstandard decompression)
 
 ```text
 MIT License
@@ -87,7 +87,7 @@ SOFTWARE.
 - **Copyright**: Copyright (c) 2026 Pooya Parsa `<pooya@pi0.io>`
 - **Usage & MPL-2.0 Source Availability Notice**:
   - `wland` is installed via npm at GitHub Pages build time (`scripts/alpine/stage-pages.mjs`).
-  - `wland.wasm` is transpiled at build time via `f4ah6o/wasm2moon` into Pure MoonBit → Sync Split-ESM JavaScript (`docs/vendor/wasm2moon-wland/`) so the browser executes the compositor without loading `wland.wasm`.
+  - `wland.wasm` is transpiled at build time via `f4ah6o/unwasm` into Pure MoonBit → Sync Split-ESM JavaScript (`docs/vendor/unwasm-wland/`) so the browser executes the compositor without loading `wland.wasm`.
   - The guest ARM64 Wayland relay (`wlandr`) and unmodified JS client modules (`docs/vendor/wland/`) are staged alongside the full upstream `LICENSE` file (`docs/vendor/wland/LICENSE`).
   - In accordance with MPL-2.0 Section 3.2(a), the complete Source Code Form of `wland` is publicly available at <https://github.com/pithings/wland> (and the exact pinned package `wland@0.1.0-261125-0023837` on npm).
 
@@ -137,14 +137,14 @@ SOFTWARE.
   - Host JavaScript SDK (`dist/web.mjs`, drivers) is licensed under **MIT**.
 - **Usage in `moon-linux`**:
   - Installed via npm at build time (`scripts/alpine/stage-pages.mjs`).
-  - `unkernel.wasm` (as well as optional `unkernel-smp.wasm`, `virgl.wasm`, and `kwvk-naga.wasm`) are transpiled at build time via `f4ah6o/wasm2moon` into Pure MoonBit → Split-ESM JavaScript (`docs/vendor/wasm2moon-kernel/`, `docs/vendor/wasm2moon-kernel-smp/`, `docs/vendor/wasm2moon-virgl/`, `docs/vendor/wasm2moon-kwvk-naga/`), and `.wasm` binaries are filtered out before staging so no `unkernel` `.wasm` binaries are shipped to GitHub Pages.
+  - `unkernel.wasm` (as well as optional `unkernel-smp.wasm`, `virgl.wasm`, and `kwvk-naga.wasm`) are transpiled at build time via `f4ah6o/unwasm` into Pure MoonBit → Split-ESM JavaScript (`docs/vendor/unwasm-kernel/`, `docs/vendor/unwasm-kernel-smp/`, `docs/vendor/unwasm-virgl/`, `docs/vendor/unwasm-kwvk-naga/`), and `.wasm` binaries are filtered out before staging so no `unkernel` `.wasm` binaries are shipped to GitHub Pages.
   - Upstream `LICENSE`, `LICENSE-MIT`, and `THIRD-PARTY.md` are staged in `docs/vendor/unkernel/`.
 
 ---
 
 ## 6. Related First-Party & Build-Time Dependencies
 
-- **`f4ah6o/wasm2moon`** (<https://github.com/f4ah6o/wasm2moon>) — Apache-2.0 (`deps/wasm2moon/LICENSE`).
+- **`f4ah6o/unwasm`** (<https://github.com/f4ah6o/unwasm>) — Apache-2.0 (`f4ah6o/unwasm@0.1.1`).
 - **`f4ah6o/duckdb.mbt`** (<https://github.com/f4ah6o/duckdb.mbt>) — Apache-2.0 (staged license at `docs/vendor/duckdb.mbt/LICENSE`).
 
 ---
@@ -160,5 +160,5 @@ The Side by Side demo does **not** redistribute Firefox, Chromium, Epiphany, Net
 - **Upstream**: <https://github.com/bobzhang/mbtkernel>
 - **Live Demo**: <https://bobzhang.github.io/mbtkernel/>
 - **Usage in `moon-linux`**:
-  - `docs/mbtkernel.html` and `docs/mbtkernel/` adapt the `mbtkernel` zero-distro Linux + Rust `moon` CLI workflow (including the `moonc.wasm` host bridge and `tar -xf - -C /` write-back protocol) to run on `moon-linux`'s Wasm-less `wasm2moon` Split-ESM Linux kernel (Mode B: kernel unwasm + host `moonc.wasm`; Mode C: 100% Wasm-less guest aarch64 `moonc` + pure-JS host `node` runner for `--target js`).
+  - `docs/mbtkernel.html` and `docs/mbtkernel/` adapt the `mbtkernel` zero-distro Linux + Rust `moon` CLI workflow (including the `moonc.wasm` host bridge and `tar -xf - -C /` write-back protocol) to run on `moon-linux`'s Wasm-less `unwasm` Split-ESM Linux kernel (Mode B: kernel unwasm + host `moonc.wasm`; Mode C: 100% Wasm-less guest aarch64 `moonc` + pure-JS host `node` runner for `--target js`).
   - `moon-linux` does **not** redistribute `mbtkernel`'s binary assets (`runtime-base.tar.gz`, `core-bundle.tar.gz`, `moonc.wasm`, `moonc-aarch64.gz`); when a user launches the demo, the browser fetches those assets directly on demand from `https://bobzhang.github.io/mbtkernel/assets/`.

@@ -1,4 +1,0 @@
-members = [
-  ".",
-  "deps/wasm2moon",
-]
