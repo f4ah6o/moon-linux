@@ -1,5 +1,5 @@
 /**
- * Host bridges for running MoonBit (mbtkernel workflow) on wasm2moon unkernel:
+ * Host bridges for running MoonBit (mbtkernel workflow) on unwasm unkernel:
  *   1. MountRouter        — multi-mount virtual path resolver over unkernel MemoryFs
  *   2. runNodeHost        — 100% pure-JS host `node` runner for `--target js` (zero WebAssembly API)
  *   3. compileMooncModule / runMooncWasm — opt-in Mode B host `moonc.wasm` (Wasm-GC) bridge
