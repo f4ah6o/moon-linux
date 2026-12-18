@@ -17,25 +17,25 @@ import {
   generateStaticViteConfig,
   patchVmSwJs,
   patchWaylandTs,
-  resolveWasm2MoonKernelSmpUrl,
-  resolveWasm2MoonKernelUrl,
-  resolveWasm2MoonKwvkNagaUrl,
-  resolveWasm2MoonVirglUrl,
-  resolveWasm2MoonWlandUrl,
+  resolveUnwasmKernelSmpUrl,
+  resolveUnwasmKernelUrl,
+  resolveUnwasmKwvkNagaUrl,
+  resolveUnwasmVirglUrl,
+  resolveUnwasmWlandUrl,
 } from "../build-unkernel-desktop.mjs";
 
-test("normalizeBase and resolveWasm2MoonKernelUrl compute subpath URLs", () => {
+test("normalizeBase and resolveUnwasmKernelUrl compute subpath URLs", () => {
   assert.equal(normalizeBase("moon-linux/unkernel"), "/moon-linux/unkernel/");
   assert.equal(normalizeBase("/moon-linux/unkernel/"), "/moon-linux/unkernel/");
   assert.equal(normalizeBase("/"), "/");
-  assert.equal(resolveWasm2MoonKernelUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kernel/");
-  assert.equal(resolveWasm2MoonKernelSmpUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kernel-smp/");
-  assert.equal(resolveWasm2MoonWlandUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-wland/");
-  assert.equal(resolveWasm2MoonVirglUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-virgl/");
-  assert.equal(resolveWasm2MoonKwvkNagaUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/wasm2moon-kwvk-naga/");
+  assert.equal(resolveUnwasmKernelUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/unwasm-kernel/");
+  assert.equal(resolveUnwasmKernelSmpUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/unwasm-kernel-smp/");
+  assert.equal(resolveUnwasmWlandUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/unwasm-wland/");
+  assert.equal(resolveUnwasmVirglUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/unwasm-virgl/");
+  assert.equal(resolveUnwasmKwvkNagaUrl("/moon-linux/unkernel/"), "/moon-linux/vendor/unwasm-kwvk-naga/");
 });
 
-test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", () => {
+test("unkernel desktop unwasm and subpath patches rewrite upstream sources", () => {
   const kernelTs = patchKernelScript(
     '\t\tif (!s.remote) for (const d of s.distros) d.url = `/distros/${dev ? path.basename(d.file) : servedName(d)}`;',
   );
@@ -50,8 +50,8 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
     '<link rel="manifest" href="/manifest.webmanifest">',
     "<noscript>This page boots a Linux kernel compiled to WebAssembly, which needs JavaScript.</noscript>",
   ].join("\n"));
-  assert.match(indexHtml, /<title>unkernel \(wasm2moon — Wasm-less Linux\)<\/title>/);
-  assert.match(indexHtml, /wasm2moon to Split-ESM JavaScript \(zero \.wasm, no JSPI\)/);
+  assert.match(indexHtml, /<title>unkernel \(unwasm — Wasm-less Linux\)<\/title>/);
+  assert.match(indexHtml, /unwasm to Split-ESM JavaScript \(zero \.wasm, no JSPI\)/);
   assert.doesNotMatch(indexHtml, /compiled to WebAssembly/);
   assert.match(indexHtml, /href="\.\/llms\.txt"/);
   assert.match(indexHtml, /href="\.\/apple-touch-icon\.png"/);
@@ -61,7 +61,7 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
     '<p className="text-muted"><b className="font-semibold text-fg">unkernel</b>: Linux compiled to WebAssembly, running unmodified aarch64 user space in your browser tab.</p>',
     '<A href="/licenses.md">licenses</A>',
   ].join("\n"));
-  assert.match(aboutTsx, /unkernel \(wasm2moon\)/);
+  assert.match(aboutTsx, /unkernel \(unwasm\)/);
   assert.match(aboutTsx, /Split-ESM JavaScript \(zero \.wasm, no JSPI\)/);
   assert.doesNotMatch(aboutTsx, /compiled to WebAssembly/);
   assert.match(aboutTsx, /\$\{import\.meta\.env\.BASE_URL\}licenses\.md/);
@@ -77,11 +77,11 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
     '\t\tok("Compiled the kernel", ui.stageTime("compile"));',
     '\t\tui.hostLog(`[host] kernel downloaded and compiled in ${fmtS(performance.now() - t0)}`);',
   ].join("\n"));
-  assert.match(bootTs, /Linux via wasm2moon Split-ESM \(Wasm-less\)/);
-  assert.match(bootTs, /Loaded \$\{smp \? "wasm2moon-kernel-smp" : "wasm2moon-kernel"\} \(Split-ESM JS, zero \.wasm\)/);
-  assert.match(bootTs, /Preparing the wasm2moon Split-ESM kernel/);
-  assert.match(bootTs, /Loading wasm2moon Split-ESM kernel \(zero \.wasm\)/);
-  assert.match(bootTs, /Initialized the wasm2moon kernel/);
+  assert.match(bootTs, /Linux via unwasm Split-ESM \(Wasm-less\)/);
+  assert.match(bootTs, /Loaded \$\{smp \? "unwasm-kernel-smp" : "unwasm-kernel"\} \(Split-ESM JS, zero \.wasm\)/);
+  assert.match(bootTs, /Preparing the unwasm Split-ESM kernel/);
+  assert.match(bootTs, /Loading unwasm Split-ESM kernel \(zero \.wasm\)/);
+  assert.match(bootTs, /Initialized the unwasm kernel/);
   assert.doesNotMatch(bootTs, /Linux on WebAssembly/);
   assert.doesNotMatch(bootTs, /unkernel\.wasm/);
   assert.doesNotMatch(bootTs, /of WebAssembly/);
@@ -109,21 +109,21 @@ test("unkernel desktop wasm2moon and subpath patches rewrite upstream sources", 
     'import { glUrl, kernelSmpUrl, kernelUrl, vkShaderUrl } from "virtual:unkernel-kernel";',
     'export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {\n\treturn createKernelOn(platform, opts);\n}',
   ].join("\n"));
-  assert.match(sdkTs, /installWasm2MoonRuntime/);
-  assert.match(sdkTs, /loadWasm2MoonKernel/);
+  assert.match(sdkTs, /installUnwasmRuntime/);
+  assert.match(sdkTs, /loadUnwasmKernel/);
   assert.match(sdkTs, /worker: false/);
   assert.ok(sdkTs.indexOf("export function createKernel") < sdkTs.indexOf("export async function checkSupport"));
 
   const mainTsx = patchMainTsx('ui.stage("preflight", "done", "JSPI, BigInt");');
-  assert.match(mainTsx, /wasm2moon Split-ESM \(No Wasm, No JSPI\)/);
+  assert.match(mainTsx, /unwasm Split-ESM \(No Wasm, No JSPI\)/);
 
   const waylandTs = patchWaylandTs(
     'const [W, { default: wasm }, km] = await Promise.all([import("wland/client"), import("wland/wland.wasm?url"), initialKeymap(log)]);',
     "/moon-linux/unkernel/",
   );
   assert.doesNotMatch(waylandTs, /wland\.wasm\?url/);
-  assert.match(waylandTs, /loadWasm2MoonSyncModule/);
-  assert.match(waylandTs, /\/moon-linux\/vendor\/wasm2moon-wland\//);
+  assert.match(waylandTs, /loadUnwasmSyncModule/);
+  assert.match(waylandTs, /\/moon-linux\/vendor\/unwasm-wland\//);
 
   const aotHost = patchAotHostForVite('import(new URL("index.mjs", base).href),\nconst fs = await import("node:fs/promises");');
   assert.match(aotHost, /@vite-ignore/);
@@ -189,7 +189,7 @@ test("SMP and GPU passthrough options enable COI, worker mode, and Split-ESM URL
     'export function createKernel(opts: CreateKernelOptions & WorkerOption = {}): Promise<KernelHandle> {\n\treturn createKernelOn(platform, opts);\n}',
   ].join("\n"), { enableSmp: true });
   assert.doesNotMatch(smpSdkTs, /worker: false/);
-  assert.match(smpSdkTs, /loadWasm2MoonModule/);
+  assert.match(smpSdkTs, /loadUnwasmModule/);
   assert.match(smpSdkTs, /what === "kernel" \|\| what === "kernel-smp"/);
 
   const smpGpuViteCfg = generateStaticViteConfig("/moon-linux/unkernel/", {
@@ -197,9 +197,9 @@ test("SMP and GPU passthrough options enable COI, worker mode, and Split-ESM URL
     hasVirgl: true,
     hasKwvkNaga: true,
   });
-  assert.match(smpGpuViteCfg, /wasm2moon-kernel-smp/);
-  assert.match(smpGpuViteCfg, /wasm2moon-virgl/);
-  assert.match(smpGpuViteCfg, /wasm2moon-kwvk-naga/);
+  assert.match(smpGpuViteCfg, /unwasm-kernel-smp/);
+  assert.match(smpGpuViteCfg, /unwasm-virgl/);
+  assert.match(smpGpuViteCfg, /unwasm-kwvk-naga/);
   assert.match(smpGpuViteCfg, /export const kernelSmpUrl = new URL/);
   assert.match(smpGpuViteCfg, /export const glUrl = new URL/);
   assert.match(smpGpuViteCfg, /export const vkShaderUrl = new URL/);
@@ -213,15 +213,15 @@ test("build-unkernel-desktop passes KW_GL=0 and KW_VK=0 so kernel.ts never looks
   assert.match(src, /KW_VK:\s*"0"/);
 });
 
-test("generateStaticViteConfig binds pure-JS wasm2moon host API into unkernel SDK, web/src, and wland modules", () => {
+test("generateStaticViteConfig binds pure-JS unwasm host API into unkernel SDK, web/src, and wland modules", () => {
   const viteCfg = generateStaticViteConfig("/moon-linux/unkernel/");
-  assert.match(viteCfg, /getWasm2MoonHostApi as __getWasm2MoonHostApi/);
-  assert.match(viteCfg, /const WebAssembly = __getWasm2MoonHostApi\(\);/);
+  assert.match(viteCfg, /getUnwasmHostApi as __getUnwasmHostApi/);
+  assert.match(viteCfg, /const WebAssembly = __getUnwasmHostApi\(\);/);
   assert.match(viteCfg, /const upstreamJsDir = `\$\{path\.resolve\(import\.meta\.dirname, "\.\.\/js"\)\.replaceAll\("\\\\", "\/"\)\}\/`;/);
   assert.match(viteCfg, /const webSrcDir = `\$\{path\.resolve\(import\.meta\.dirname, "src"\)\.replaceAll\("\\\\", "\/"\)\}\/`;/);
   assert.match(viteCfg, /cleanId\.startsWith\(upstreamJsDir\)/);
   assert.match(viteCfg, /cleanId\.startsWith\(webSrcDir\)/);
   assert.match(viteCfg, /cleanId\.includes\("\/unkernel\/"\)/);
   assert.match(viteCfg, /cleanId\.includes\("\/wland\/"\)/);
-  assert.match(viteCfg, /plugins: \(\) => \[wasm2moonKernelPlugin\(\)\]/);
+  assert.match(viteCfg, /plugins: \(\) => \[unwasmKernelPlugin\(\)\]/);
 });
