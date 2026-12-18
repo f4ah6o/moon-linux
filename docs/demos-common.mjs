@@ -9,7 +9,7 @@ export function initCapabilityBadges() {
     el.textContent = text;
     el.className = "badge " + (ok ? "ok" : "warn");
   };
-  setBadge("b-jspi", hasJspi ? "JSPI: 対応 (不要)" : "JSPI: 不要 (wasm2moon)", true);
+  setBadge("b-jspi", hasJspi ? "JSPI: 対応 (不要)" : "JSPI: 不要 (unwasm)", true);
   setBadge("b-coi", "COI: " + (window.crossOriginIsolated ? "ON" : "OFF"), !!window.crossOriginIsolated);
   return { hasJspi, coi: !!window.crossOriginIsolated };
 }

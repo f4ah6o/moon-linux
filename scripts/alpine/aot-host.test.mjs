@@ -19,8 +19,8 @@ import {
   createOpfsDiskBackend,
   createPersistentKwBlk,
   createVsockHost,
-  createWasm2MoonKernelDescriptor,
-  instantiateWasm2MoonKernel,
+  createUnwasmKernelDescriptor,
+  instantiateUnwasmKernel,
   VSOCK_IRQ_BIT,
   VSOCK_OP_REQUEST,
   VSOCK_OP_RESPONSE,
@@ -30,15 +30,15 @@ import {
   loadSplitAotModule,
   runAotHostDiagnostics,
   selectBestDiskBackend,
-  installWasm2MoonRuntime,
-  createWasm2MoonModule,
-  getWasm2MoonHostApi,
-  instantiateWasm2MoonModule,
-  Wasm2MoonMemory,
-  Wasm2MoonGlobal,
-  Wasm2MoonModule,
-  Wasm2MoonSuspending,
-  wasm2MoonPromising,
+  installUnwasmRuntime,
+  createUnwasmModule,
+  getUnwasmHostApi,
+  instantiateUnwasmModule,
+  UnwasmMemory,
+  UnwasmGlobal,
+  UnwasmModule,
+  UnwasmSuspending,
+  unwasmPromising,
 } from "../../docs/aot-host.mjs";
 
 function writeReq(mem, reqPtr, { devIdx, op, sector, nbytes, segments = [] }) {
@@ -336,9 +336,9 @@ test("createVsockHost streams moon-crc32 (1001), moon-info (1002), moon-rle (100
   assert.equal(typeof host.hostBindings.unkernel_wasm_driver_vsock_recv, "function");
 });
 
-test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAssembly access while leaving native WebAssembly untouched", async () => {
-  const hostApi = installWasm2MoonRuntime();
-  assert.equal(hostApi, getWasm2MoonHostApi());
+test("getUnwasmHostApi + createUnwasmModule run with zero globalThis.WebAssembly access while leaving native WebAssembly untouched", async () => {
+  const hostApi = installUnwasmRuntime();
+  assert.equal(hostApi, getUnwasmHostApi());
 
   // Temporarily trap globalThis.WebAssembly to prove zero WebAssembly API access
   const origDesc = Object.getOwnPropertyDescriptor(globalThis, "WebAssembly");
@@ -351,7 +351,7 @@ test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAs
 
   try {
     const customBytes = new TextEncoder().encode("console=ttyS0");
-    const mod = createWasm2MoonModule({
+    const mod = createUnwasmModule({
       splitIndex: {
         EXPORTS: { _start: ["fn_sig_0", 0] },
         GLOBAL_EXPORTS: { wasm_host_irqs: "g_irq" },
@@ -376,7 +376,7 @@ test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAs
     });
 
     assert.ok(mod instanceof hostApi.Module);
-    assert.ok(mod instanceof Wasm2MoonModule);
+    assert.ok(mod instanceof UnwasmModule);
 
     const sections = hostApi.Module.customSections(mod, "unkernel.cmdline");
     assert.equal(sections.length, 1);
@@ -390,10 +390,10 @@ test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAs
       await new Promise((r) => setTimeout(r, 5));
       return a + b;
     });
-    assert.ok(suspendingFn instanceof Wasm2MoonSuspending);
+    assert.ok(suspendingFn instanceof UnwasmSuspending);
 
     const mem = new hostApi.Memory({ initial: 1, maximum: 2 });
-    assert.ok(mem instanceof Wasm2MoonMemory);
+    assert.ok(mem instanceof UnwasmMemory);
     assert.equal(mem.buffer.byteLength, 65536);
     assert.equal(mem.grow(1), 1);
     assert.equal(mem.buffer.byteLength, 131072);
@@ -403,7 +403,7 @@ test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAs
       unkernel: { wasm_switch_to: suspendingFn },
     });
     assert.ok(inst.exports.wasm_host_irqs instanceof hostApi.Global);
-    assert.ok(inst.exports.wasm_host_irqs instanceof Wasm2MoonGlobal);
+    assert.ok(inst.exports.wasm_host_irqs instanceof UnwasmGlobal);
     assert.equal(inst.exports.wasm_host_irqs.value, 1024);
 
     const start = hostApi.promising(inst.exports._start);
@@ -434,10 +434,10 @@ test("getWasm2MoonHostApi + createWasm2MoonModule run with zero globalThis.WebAs
 });
 
 test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wbg, virgl)", async () => {
-  const hostApi = installWasm2MoonRuntime();
+  const hostApi = installUnwasmRuntime();
 
   const calls = [];
-  const mod = createWasm2MoonModule({
+  const mod = createUnwasmModule({
     splitIndex: {
       ASYNC_MODE: false,
       IMPORTS: [
@@ -466,7 +466,7 @@ test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wb
   assert.ok(reflectedImports.some((i) => i.module === "wbg" && i.name === "__wbg_submit_gpu"));
   assert.ok(reflectedImports.some((i) => i.module === "virgl_host" && i.name === "gl_tex_sub_image_2d"));
 
-  const inst = await instantiateWasm2MoonModule(mod, {
+  const inst = await instantiateUnwasmModule(mod, {
     wbg: {
       __wbg_submit_gpu(cmdId) {
         calls.push(["wbg", cmdId]);
@@ -489,9 +489,9 @@ test("generic IMPORTS routing supports arbitrary GPU/wasm-bindgen namespaces (wb
 });
 
 test("SMP SharedArrayBuffer instantiation preserves live memory when initData=false and copyFromGuestMemory returns non-shared ArrayBuffer", async () => {
-  installWasm2MoonRuntime();
+  installUnwasmRuntime();
 
-  const sharedMem = new Wasm2MoonMemory({ initial: 1, maximum: 2, shared: true });
+  const sharedMem = new UnwasmMemory({ initial: 1, maximum: 2, shared: true });
   assert.ok(sharedMem.buffer instanceof SharedArrayBuffer);
 
   const sharedI32 = new Int32Array(sharedMem.buffer);
@@ -500,7 +500,7 @@ test("SMP SharedArrayBuffer instantiation preserves live memory when initData=fa
   const dataBin = new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]);
   let receivedInitData = null;
 
-  const secondaryMod = createWasm2MoonModule({
+  const secondaryMod = createUnwasmModule({
     initData: false,
     dataBin,
     splitIndex: {
@@ -526,7 +526,7 @@ test("SMP SharedArrayBuffer instantiation preserves live memory when initData=fa
     },
   });
 
-  const secondaryInst = await instantiateWasm2MoonModule(secondaryMod, {
+  const secondaryInst = await instantiateUnwasmModule(secondaryMod, {
     env: { memory: sharedMem },
   });
   assert.equal(receivedInitData, false);
@@ -544,7 +544,7 @@ test("SMP SharedArrayBuffer instantiation preserves live memory when initData=fa
   assert.equal(new DataView(uploadBytes.buffer).getInt32(0, true), 0x1234567a);
 });
 
-test("createWasm2MoonKernelDescriptor and instantiateWasm2MoonKernel support structured-cloneable SMP worker bootstrap without WebAssembly", async () => {
+test("createUnwasmKernelDescriptor and instantiateUnwasmKernel support structured-cloneable SMP worker bootstrap without WebAssembly", async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "moon-linux-smp-"));
   try {
     await fs.writeFile(path.join(tmpDir, "data.bin"), new Uint8Array([9, 8, 7, 6]));
@@ -568,19 +568,19 @@ export function createRuntime({ memory, host, dataBin, initData = true }) {
     );
 
     const baseUrl = pathToFileURL(tmpDir + path.sep).href;
-    const desc = createWasm2MoonKernelDescriptor(baseUrl, { initData: false });
+    const desc = createUnwasmKernelDescriptor(baseUrl, { initData: false });
     // Descriptor must be plain structured-cloneable JSON data (safe for postMessage)
     const cloned = structuredClone(desc);
     assert.deepEqual(cloned, {
-      kind: "wasm2moon-split-esm",
+      kind: "unwasm-split-esm",
       baseUrl,
       initData: false,
     });
 
-    const sharedMem = new Wasm2MoonMemory({ initial: 1, maximum: 2, shared: true });
+    const sharedMem = new UnwasmMemory({ initial: 1, maximum: 2, shared: true });
     new Uint8Array(sharedMem.buffer)[0] = 40;
 
-    const inst = await instantiateWasm2MoonKernel(cloned, {
+    const inst = await instantiateUnwasmKernel(cloned, {
       env: {
         memory: sharedMem,
         cpu_id: () => 2,
@@ -593,9 +593,9 @@ export function createRuntime({ memory, host, dataBin, initData = true }) {
   }
 });
 
-test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with wasm2MoonPromising", async () => {
-  installWasm2MoonRuntime();
-  const mod = createWasm2MoonModule({
+test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with unwasmPromising", async () => {
+  installUnwasmRuntime();
+  const mod = createUnwasmModule({
     splitIndex: {
       ASYNC_MODE: true,
       ASYNC_EXPORTS: ["async_fn"],
@@ -617,13 +617,13 @@ test("ASYNC_EXPORTS keeps sync exports synchronous and compatible with wasm2Moon
       },
     },
   });
-  const inst = await instantiateWasm2MoonModule(mod, {});
+  const inst = await instantiateUnwasmModule(mod, {});
   const syncVal = inst.exports.sync_fn(21);
   assert.equal(syncVal instanceof Promise, false);
   assert.equal(syncVal, 42);
 
-  // Wrapping sync wasm2moon export with wasm2MoonPromising must return a Promise
-  const promisedSync = wasm2MoonPromising(inst.exports.sync_fn);
+  // Wrapping sync unwasm export with unwasmPromising must return a Promise
+  const promisedSync = unwasmPromising(inst.exports.sync_fn);
   assert.equal(await promisedSync(21), 42);
 
   // Async export returns Promise
